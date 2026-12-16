@@ -182,10 +182,16 @@ class App:
     # ----- 단축키 -----
     def _register_hotkeys(self):
         import keyboard
-        keyboard.clear_all_hotkeys()
+        for h in getattr(self, "_hk_handles", []):  # 우리가 등록한 것만 해제 (전체 해제는 처음에 오류남)
+            try:
+                keyboard.remove_hotkey(h)
+            except Exception:
+                pass
+        self._hk_handles = []
         for key, ev in [("hk_start", "start"), ("hk_stop", "stop"), ("hk_pause", "pause"), ("hk_mute", "mute")]:
             try:
-                keyboard.add_hotkey(self.hk[key].get(), lambda e=ev: self.events.put(e))
+                self._hk_handles.append(
+                    keyboard.add_hotkey(self.hk[key].get(), lambda e=ev: self.events.put(e)))
             except Exception as e:
                 messagebox.showerror("단축키 오류", f"{self.hk[key].get()}: {e}")
 
