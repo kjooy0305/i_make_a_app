@@ -23,6 +23,7 @@ i_make_a_app/
 ├── apkextractor/   ← 네이티브 Android 앱 (APK 추출기)
 ├── stickfighter/   ← 네이티브 Android 앱 (스틱맨 애니메이션)
 ├── dayclean/       ← 네이티브 Android 앱 (하루 정리: 기록·정리·회고·장기 목표)
+├── screenrec/      ← Windows PC 화면 녹화기 (Python, ScreenRec.exe 릴리스)
 ├── adskip/         ← 유튜브 광고 건너뛰기 (android/ 접근성 앱 + extension/ 브라우저 확장 + userscript/)
 ├── padmacro/       ← 패드 매크로 (android/ 접근성 자동 터치·캡쳐 매크로)
 ├── storyeditor/
