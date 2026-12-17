@@ -59,23 +59,7 @@ check("말풍선 창 그리기(UpdateLayeredWindow)", bubble.bw.update(bubble.ar
 
 say("foreground==edit:", cb._u.GetForegroundWindow() == edit)
 
-def cls(h):
-    b = ctypes.create_unicode_buffer(100)
-    u.GetClassNameW(ctypes.c_void_p(h), b, 100)
-    return b.value
-fg = cb._u.GetForegroundWindow()
-say("fg:", fg, cls(fg) if fg else None, "edit:", edit, "focus:", u.GetFocus(), "active:", u.GetActiveWindow())
-# 진단 1: 평범한 Tk 창은 앞으로 올 수 있나?
-tw = tk.Toplevel(root); tw.geometry("200x100+10+10"); tw.lift(); tw.focus_force(); pump(0.4)
-fg2 = cb._u.GetForegroundWindow()
-say("tk focus_force 후 fg:", fg2, cls(fg2) if fg2 else None, "tk창:", u.GetAncestor(ctypes.c_void_p(tw.winfo_id()), 2))
-# 진단 2: Tk 창이 앞에 있는 상태에서 입력칸 포커스
-bubble.inp.focus(); pump(0.3)
-say("tk 가 앞일 때 다시 focus → fg==edit:", cb._u.GetForegroundWindow() == edit, "focus==edit:", u.GetFocus() == edit)
-tw.destroy(); pump(0.2)
-say("tk창 닫은 뒤 fg==edit:", cb._u.GetForegroundWindow() == edit)
-bubble.inp.focus(); pump(0.2)
-say("최종 fg==edit:", cb._u.GetForegroundWindow() == edit)
+check("입력칸이 포커스를 가짐", cb._u.GetForegroundWindow() == edit)
 
 for ch in "abc 안녕":
     cb._u.SendMessageW(edit, 0x102, ord(ch), 0)      # WM_CHAR
@@ -99,6 +83,15 @@ try:
         imm.ImmSetOpenStatus(ctypes.c_void_p(himc), 1)
         imm.ImmSetConversionStatus(ctypes.c_void_p(himc), 1, 0)   # 한글 모드
     pump(0.3)
+    u.GetKeyboardLayout.restype = ctypes.c_void_p
+    say("현재 자판:", hex(u.GetKeyboardLayout(0) or 0), "IME open:", imm.ImmGetOpenStatus(ctypes.c_void_p(himc)) if himc else None)
+    u.keybd_event(0x47, 0, 0, 0); u.keybd_event(0x47, 0, 2, 0); pump(0.3)
+    if bubble.inp.get() == "g":      # 아직 영문 → 한/영 키로 전환 시도
+        bubble.inp.clear()
+        u.keybd_event(0x15, 0, 0, 0); u.keybd_event(0x15, 0, 2, 0); pump(0.4)
+        say("한/영 키 누름")
+    else:
+        bubble.inp.clear()
     steps = []
     for vk in (0x47, 0x4B, 0x53):                    # g k s → ㅎ, 하, 한
         u.keybd_event(vk, 0, 0, 0); u.keybd_event(vk, 0, 2, 0)

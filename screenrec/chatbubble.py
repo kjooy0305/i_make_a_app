@@ -219,7 +219,7 @@ class ChatBubble:
         _u.SetWindowDisplayAffinity(self.bw.hwnd, aff)
         _u.SetWindowDisplayAffinity(self.inp.hwnd, aff)
         self.on_visible(True)
-        self.inp.focus()                                          # 떠오르는 중에도 바로 칠 수 있게
+        self._ensure_focus(6)                                     # 떠오르는 중에도 바로 칠 수 있게
         self._play("in")
         self._reset_idle()
 
@@ -234,6 +234,15 @@ class ChatBubble:
         self.inp.hide()
         self._restore_focus()
         self._play("out", self._destroy)
+
+    def _ensure_focus(self, tries):
+        """입력칸이 앞 창이 될 때까지 몇 번 다시 시도한다 (창이 막 만들어진 직후엔 실패할 수 있음)."""
+        if not self.visible or self.inp is None:
+            return
+        if _u.GetForegroundWindow() != self.inp.hwnd:
+            self.inp.focus()
+            if tries > 1:
+                self.root.after(60, lambda: self._ensure_focus(tries - 1))
 
     def reset(self):
         self.msgs = []
