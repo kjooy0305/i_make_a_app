@@ -50,6 +50,16 @@ def check(name, cond):
         fails.append(name)
 
 
+import subprocess
+def cls(h):
+    b = ctypes.create_unicode_buffer(100)
+    u.GetClassNameW(ctypes.c_void_p(h), b, 100)
+    return b.value
+# 실제 상황처럼 다른 앱(메모장)이 앞에 있는 상태에서 채팅창을 띄운다
+note = subprocess.Popen(["notepad.exe"])
+pump(3.0)
+fg0 = cb._u.GetForegroundWindow()
+say("채팅창 띄우기 전 앞 창:", cls(fg0) if fg0 else None)
 bubble.show()
 for i, t in enumerate((0.08, 0.10, 0.12, 0.15)):
     pump(t); shot(f"in_{i}.png")
@@ -60,6 +70,9 @@ check("말풍선 창 그리기(UpdateLayeredWindow)", bubble.bw.update(bubble.ar
 say("foreground==edit:", cb._u.GetForegroundWindow() == edit)
 
 check("입력칸이 포커스를 가짐", cb._u.GetForegroundWindow() == edit)
+if cb._u.GetForegroundWindow() != edit:   # 이후 시험을 위해 Tk 창을 거쳐 포커스 확보
+    tw = tk.Toplevel(root); tw.focus_force(); pump(0.4); bubble.inp.focus(); pump(0.3); tw.destroy(); pump(0.2)
+    say("우회 후 fg==edit:", cb._u.GetForegroundWindow() == edit)
 
 for ch in "abc 안녕":
     cb._u.SendMessageW(edit, 0x102, ord(ch), 0)      # WM_CHAR
@@ -114,6 +127,9 @@ for i, t in enumerate((0.10, 0.10, 0.10, 0.08)):
     pump(t); shot(f"out_{i}.png")
 pump(0.5)
 check("닫힌 뒤 창 정리", bubble.bw is None and bubble.inp is None)
+fg9 = cb._u.GetForegroundWindow()
+say("닫은 뒤 앞 창:", cls(fg9) if fg9 else None, "(처음 앞 창으로 돌아감:", fg9 == fg0, ")")
+note.kill()
 say("FAILS:", fails)
 log.close()
 sys.exit(1 if fails else 0)
