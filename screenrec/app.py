@@ -12,6 +12,7 @@ from tkinter import filedialog, messagebox, ttk
 import numpy as np
 
 import appaudio
+from chatbubble import ChatBubble
 from recorder import Recorder
 
 if sys.platform == "win32":
@@ -32,7 +33,7 @@ DEFAULT = {
     "save_dir": os.path.join(os.path.expanduser("~"), "Videos", "ScreenRec"),
     "fps": 30, "scale": 100, "monitor": 1, "mic": "(기본 마이크)", "use_mic": True,
     "split": False, "split_min": 10, "cursor": True, "beep": False,
-    "hk_start": "f9", "hk_stop": "f10", "hk_pause": "f8", "hk_mute": "f7", "hk_app": "f6",
+    "hk_start": "f9", "hk_stop": "f10", "hk_pause": "f8", "hk_mute": "f7", "hk_app": "f6", "hk_chat": "f4", "chat_rec": False,
     "app_on": False, "layered": False, "app_target": appaudio.AUTO,
 }
 
@@ -137,6 +138,8 @@ class App:
         self.paused_sum = 0.0  # 누적 일시정지 시간
         self.tray = None
         self.appaud = None
+        self.chat = None
+        self.chat_path = None
         self.root = tk.Tk()
         self.root.title("화면 녹화기")
         self._set_window_icon()
@@ -199,6 +202,10 @@ class App:
         self.v_beep = tk.BooleanVar(value=c["beep"])
         ttk.Checkbutton(f, text="효과음", variable=self.v_beep).grid(row=r, column=2, sticky="w", **pad)
         r += 1
+        self.v_chatrec = tk.BooleanVar(value=c["chat_rec"])
+        ttk.Checkbutton(f, text="채팅창도 영상에 함께 녹화 (끄면 채팅창은 영상에 안 찍힘)",
+                        variable=self.v_chatrec).grid(row=r, column=0, columnspan=3, sticky="w", **pad)
+        r += 1
         self.v_layered = tk.BooleanVar(value=c["layered"])
         ttk.Checkbutton(f, text="오버레이·투명 창도 녹화 (켜면 실제 마우스가 깜빡일 수 있음)",
                         variable=self.v_layered).grid(row=r, column=0, columnspan=3, sticky="w", **pad)
@@ -207,7 +214,8 @@ class App:
         r += 1
         self.hk = {}
         for key, label in [("hk_start", "녹화 시작"), ("hk_stop", "녹화 종료"),
-                           ("hk_pause", "일시정지/재시작"), ("hk_mute", "음성 끄기/켜기"), ("hk_app", "앱 소리 켜기/끄기")]:
+                           ("hk_pause", "일시정지/재시작"), ("hk_mute", "음성 끄기/켜기"), ("hk_app", "앱 소리 켜기/끄기"),
+                           ("hk_chat", "채팅창 열기/닫기")]:
             ttk.Label(f, text=label).grid(row=r, column=0, sticky="w", **pad)
             v = tk.StringVar(value=c[key]); self.hk[key] = v
             ttk.Label(f, textvariable=v, width=20, relief="sunken", anchor="center").grid(row=r, column=1, **pad)
@@ -270,6 +278,7 @@ class App:
             pystray.MenuItem("일시정지 / 재시작", q("pause"), enabled=lambda i: bool(self.rec)),
             pystray.MenuItem("음성 끄기 / 켜기", q("mute"), enabled=lambda i: bool(self.rec)),
             pystray.MenuItem("앱 소리 켜기 / 끄기", q("app"), enabled=lambda i: bool(self.rec and self.appaud)),
+            pystray.MenuItem("채팅창 열기 / 닫기", q("chat"), enabled=lambda i: bool(self.rec)),
             pystray.MenuItem("녹화 강제 중지 (저장)", q("stop"), enabled=lambda i: bool(self.rec)),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("설정창 열기", q("show"), default=True),
@@ -313,7 +322,7 @@ class App:
             except Exception:
                 pass
         self._hk_handles = []
-        for key, ev in [("hk_start", "start"), ("hk_stop", "stop"), ("hk_pause", "pause"), ("hk_mute", "mute"), ("hk_app", "app")]:
+        for key, ev in [("hk_start", "start"), ("hk_stop", "stop"), ("hk_pause", "pause"), ("hk_mute", "mute"), ("hk_app", "app"), ("hk_chat", "chat")]:
             try:
                 self._hk_handles.append(
                     keyboard.add_hotkey(self.hk[key].get(), lambda e=ev: self.events.put(e)))
@@ -339,7 +348,7 @@ class App:
         try:
             while True:
                 ev = self.events.get_nowait()
-                {"start": self._start, "stop": self._stop, "pause": self._pause, "mute": self._mute, "app": self._app,
+                {"start": self._start, "stop": self._stop, "pause": self._pause, "mute": self._mute, "app": self._app, "chat": self._chat_toggle,
                  "show": self._show, "quit": self._quit}[ev]()
         except queue.Empty:
             pass
@@ -387,6 +396,9 @@ class App:
             self.root.deiconify()
             messagebox.showerror("녹화 시작 실패", str(e)); return
         self.t0, self.paused_at, self.paused_sum = time.time(), None, 0.0
+        self.chat_path = None
+        if self.chat:
+            self.chat.reset()
         self._beep(880)
         self._notify("녹화를 시작했습니다. 트레이 아이콘에서 상태 확인·중지할 수 있어요.")
         self._update_tray()
@@ -395,6 +407,9 @@ class App:
         if not self.rec:
             return
         rec, self.rec = self.rec, None
+        if self.chat:
+            self.chat.hide(instant=True)
+        chat_path, self.chat_path = self.chat_path, None
         err_app = self.appaud.error if self.appaud else None
         self.appaud = None
         self._beep(440)
@@ -403,6 +418,8 @@ class App:
         msg = "저장 완료:\n" + "\n".join(files)
         if rec.error:
             msg += "\n\n알림: " + rec.error
+        if chat_path:
+            msg += "\n\n채팅 기록:\n" + chat_path
         if err_app:
             msg += "\n\n앱 소리 알림: " + err_app
         self.v_status.set(f"저장됨 ({len(files)}개 파일)")
@@ -425,6 +442,29 @@ class App:
             self._beep(500 if self.rec.toggle_mute() else 900)
             self._update_tray()
 
+    # ----- 채팅창 -----
+    def _chat_toggle(self):
+        if not self.rec:
+            return
+        if self.chat is None:
+            self.chat = ChatBubble(self.root, self._chat_msg, lambda: not self.v_chatrec.get())
+        self.chat.toggle()
+
+    def _chat_msg(self, text):
+        """보낸 메시지를 녹화 경과 시간과 함께 txt 에 바로 이어 쓴다 (중간에 꺼져도 남음)."""
+        rec = self.rec
+        if not rec:
+            return
+        if not self.chat_path:
+            self.chat_path = os.path.join(rec.out_dir, rec.base + "_chat.txt")
+            with open(self.chat_path, "w", encoding="utf-8-sig") as f:
+                f.write(f"화면 녹화 채팅 기록\n영상: {rec.base}.mp4 (나눠 저장하면 {rec.base}_part001.mp4 ...)\n"
+                        f"녹화 시작: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(self.t0))}\n"
+                        "[시:분:초] = 녹화 시작 후 지난 시간 (일시정지한 시간 제외)\n\n")
+        e = self._elapsed()
+        with open(self.chat_path, "a", encoding="utf-8") as f:
+            f.write(f"[{e // 3600:02d}:{e // 60 % 60:02d}:{e % 60:02d}] {text}\n")
+
     def _app(self):
         if self.rec and self.appaud:
             on = self.appaud.toggle()
@@ -436,7 +476,7 @@ class App:
         c.update(save_dir=self.v_dir.get(), fps=self.v_fps.get(), scale=self.v_scale.get(),
                  monitor=self.mons.index(self.v_mon.get()) + 1, mic=self.v_mic.get(),
                  use_mic=self.v_usemic.get(), split=self.v_split.get(), split_min=self.v_min.get(),
-                 cursor=self.v_cursor.get(), app_on=self.v_apprec.get(), layered=self.v_layered.get(), app_target=self.v_apptarget.get(), beep=self.v_beep.get(),
+                 cursor=self.v_cursor.get(), app_on=self.v_apprec.get(), layered=self.v_layered.get(), chat_rec=self.v_chatrec.get(), app_target=self.v_apptarget.get(), beep=self.v_beep.get(),
                  **{k: v.get() for k, v in self.hk.items()})
         os.makedirs(CONF_DIR, exist_ok=True)
         with open(CONF, "w", encoding="utf-8") as f:

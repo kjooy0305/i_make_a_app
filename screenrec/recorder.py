@@ -165,6 +165,7 @@ class Recorder:
     def start(self):
         os.makedirs(self.out_dir, exist_ok=True)
         base = "rec_" + time.strftime("%Y%m%d_%H%M%S")
+        self.base = base
         has_audio = self.use_mic or (self.app_audio is not None and self.app_audio.enabled)
         self._src = self.mic_source
         if not self.use_mic and has_audio and self._src is None:
