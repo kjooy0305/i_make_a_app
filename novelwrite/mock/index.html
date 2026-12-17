@@ -160,6 +160,10 @@ mark{background:#ffe27a;border-radius:2px}
     <div class="scroll" style="padding-bottom:40px">
       <div class="set"><h3>새 웹소설 기본 최소 자수</h3>
         <label class="f" style="margin:0"><span>새 웹소설을 만들 때 미리 채워지는 값 (작품마다 따로 정해요)</span><input id="sGoal" type="number" min="100" step="100"></label></div>
+      <div class="set"><h3>소설 들여보내기</h3>
+        <div class="hint" style="margin:0 0 10px">txt 파일을 고르면 화별로 나눠 새 웹소설로 만들어요. 이 앱에서 내보낸 파일은 그대로 복원되고, 다른 파일은 "N화 제목" 줄로 화를 나눠요(없으면 1개 화).</div>
+        <button class="btn pri" id="impPick" style="width:100%">⤒ txt 파일 선택</button>
+        <input type="file" id="impFile" accept=".txt,text/plain" hidden></div>
       <div class="set"><div class="sw2"><h3 style="margin:0">미달 테두리 표시</h3><button class="tg" id="sShow" aria-label="토글"></button></div>
         <div class="hint" style="margin-top:6px">목표를 못 채운 화는 작성 화면 테두리와 목록 왼쪽 띠가 아래 색으로 보여요.</div></div>
       <div class="set"><h3>미달 색</h3><div class="sw" id="swUnder"></div></div>
@@ -178,6 +182,15 @@ mark{background:#ffe27a;border-radius:2px}
     <label class="f"><span>표지 색</span></label>
     <div class="sw" id="nnColor" style="margin:-8px 0 18px"></div>
     <div class="row"><button class="btn" data-close>취소</button><button class="btn pri" id="nnOk">만들기</button></div>
+  </div></div>
+
+  <!-- 들여보내기 시트 -->
+  <div class="dim" id="dimImp"><div class="sheet">
+    <h2>소설 들여보내기</h2>
+    <div class="hint" id="impInfo" style="margin:-6px 0 14px"></div>
+    <label class="f"><span>제목</span><input id="impTitle"></label>
+    <label class="f"><span>한 화 최소 자수 (공백·줄바꿈 제외)</span><input id="impGoal" type="number" min="100" step="100" inputmode="numeric"></label>
+    <div class="row"><button class="btn" data-close>취소</button><button class="btn pri" id="impOk">들여보내기</button></div>
   </div></div>
 
   <div class="toast" id="toast"></div>
@@ -301,6 +314,36 @@ $('#exportBtn').onclick=()=>{const eps=cur.eps.slice().sort((a,b)=>a.n-b.n);if(!
   const url=URL.createObjectURL(new Blob(['\ufeff'+txt],{type:'text/plain;charset=utf-8'}));
   const a=document.createElement('a');a.href=url;a.download=`${cur.title.replace(/[\\/:*?"<>|]/g,'_')}.txt`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   toast(`${eps.length}화를 txt 한 파일로 저장했어요`)};
+
+/* ---------- 들여보내기 ---------- */
+let impData=null;
+function parseNovel(raw,fname){
+  let t=raw.replace(/^\ufeff/,'').replace(/\r\n?/g,'\n').trim();
+  const H=/^(\d+)\s*화[ \t]*(.*)$/;
+  let title=fname.replace(/\.[^.]+$/,''),chunks=[];
+  const sepRe=/\n\s*={10,}\s*\n/;
+  if(sepRe.test(t)){chunks=t.split(sepRe).map(c=>c.trim());
+    if(!H.test(chunks[0].split('\n')[0])){title=chunks[0].split('\n')[0].trim()||title;chunks.shift()}}
+  else{const L=t.split('\n');let c=null;
+    L.forEach((ln,i)=>{if(H.test(ln)&&(i===0||L[i-1].trim()===''||c===null)){c=[ln];chunks.push(c)}else if(c)c.push(ln);else if(ln.trim()&&title===fname.replace(/\.[^.]+$/,''))title=ln.trim()});
+    chunks=chunks.map(c=>c.join('\n').trim())}
+  let eps=chunks.map(c=>{const ls=c.split('\n'),m=ls[0].match(H);
+    return m?{n:+m[1],title:m[2].trim(),body:ls.slice(1).join('\n').trim()}:{n:0,title:'',body:c}}).filter(e=>e.body||e.title);
+  if(!eps.length&&t)eps=[{n:0,title:'',body:t}];
+  const ok=eps.every((e,i)=>e.n>0&&(i===0||e.n>eps[i-1].n));
+  eps.forEach((e,i)=>{if(!ok)e.n=i+1;e.title=e.title||`${e.n}화`;e.kw=[]});
+  return{title,eps}}
+$('#impPick').onclick=()=>{$('#impFile').value='';$('#impFile').click()};
+$('#impFile').onchange=e=>{const f=e.target.files[0];if(!f)return;
+  f.text().then(raw=>{const d=parseNovel(raw,f.name);if(!d.eps.length){toast('내용이 비어 있어요');return}
+    impData=d;const tot=d.eps.reduce((a,x)=>a+cnt(x.body),0);
+    $('#impInfo').textContent=`${f.name} · ${d.eps.length}화 · ${fmt(tot)}자를 찾았어요`;
+    $('#impTitle').value=d.title;$('#impGoal').value=S.goal;$('#dimImp').classList.add('on')},()=>toast('파일을 읽지 못했어요'))};
+$('#dimImp').onclick=e=>{if(e.target.id==='dimImp')e.target.classList.remove('on')};
+$('#impOk').onclick=()=>{const t=$('#impTitle').value.trim(),g=parseInt($('#impGoal').value);
+  if(!t){toast('제목을 입력해 주세요');return}if(!(g>0)){toast('최소 자수를 입력해 주세요');return}
+  novels.unshift({id:Date.now(),title:t,genre:'판타지',color:colors[novels.length%colors.length],goal:g,eps:impData.eps});
+  $('#dimImp').classList.remove('on');back();$('#novelList').scrollTop=0;toast(`${impData.eps.length}화를 들여왔어요`);impData=null};
 
 /* ---------- 설정 ---------- */
 function pv(){[['#pvU',S.under],['#pvD',S.done]].forEach(([s,c])=>{$(s).style.borderColor=S.show?c:'var(--line)'})}
