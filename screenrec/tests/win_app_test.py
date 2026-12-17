@@ -46,10 +46,10 @@ def pump(sec):
 
 
 def key(*vks):
-    for v in vks:
-        u.keybd_event(v, 0, 0, 0); time.sleep(0.03)
+    for v in vks:      # 실제 키보드처럼 스캔 코드도 함께 보낸다
+        u.keybd_event(v, u.MapVirtualKeyW(v, 0), 0, 0); time.sleep(0.03)
     for v in reversed(vks):
-        u.keybd_event(v, 0, 2, 0); time.sleep(0.03)
+        u.keybd_event(v, u.MapVirtualKeyW(v, 0), 2, 0); time.sleep(0.03)
 
 
 def state(tag):
