@@ -1,9 +1,6 @@
 name: "[화면 녹화기] 채팅창 Windows 시험"
 
 on:
-  push:
-    branches:
-      - 'screenrec-chat-test'
   workflow_dispatch:
 
 jobs:
