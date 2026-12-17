@@ -9,21 +9,38 @@ BG, PAPER, INK, SUB, LINE, ACCENT = "#f4efe6", "#fffdf8", "#2b2622", "#8a8076", 
 FONT = ("맑은 고딕", 10)
 BOLD = ("맑은 고딕", 10, "bold")
 BIG = ("맑은 고딕", 18, "bold")
-SERIF = ("바탕", 13)
+SERIF = ("맑은 고딕", 12)  # 한글이 있는 글꼴 하나만 쓴다 (글자마다 글꼴이 바뀌면 크기가 들쭉날쭉해진다)
+
+
+def _dpi_aware():
+    """Windows 가 앱 화면을 늘려 그리면(DPI 가상화) 한글 조합 중인 글자만 원래 크기로 그려져
+    '커졌다가 확정되면 작아지는' 현상이 생긴다. Tk 를 만들기 전에 화면 배율을 직접 처리하도록 알린다."""
+    try:
+        import ctypes
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except Exception:
+            ctypes.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
+_dpi_aware()
 
 
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
+        self.f = max(1.0, self.winfo_fpixels("1i") / 96)  # 화면 배율
         self.title("웹소설 작성")
-        self.geometry("980x680")
-        self.minsize(720, 480)
+        self.geometry(f"{int(980 * self.f)}x{int(680 * self.f)}")
+        self.minsize(int(720 * self.f), int(480 * self.f))
         self.configure(bg=BG)
         self.store = core.Store()
         self.option_add("*Font", FONT)
         st = ttk.Style(self)
         st.theme_use("clam")
-        st.configure("Treeview", rowheight=28, background=PAPER, fieldbackground=PAPER, foreground=INK, bordercolor=LINE)
+        st.configure("Treeview", rowheight=int(28 * self.f), background=PAPER, fieldbackground=PAPER, foreground=INK, bordercolor=LINE)
         st.configure("Treeview.Heading", font=BOLD, background="#ece3d1", foreground=INK)
         st.map("Treeview", background=[("selected", "#d8c9ad")], foreground=[("selected", INK)])
         self.body = tk.Frame(self, bg=BG)
@@ -87,7 +104,7 @@ class App(tk.Tk):
         d.configure(bg=PAPER, padx=20, pady=16)
         d.transient(self)
         d.grab_set()
-        d.geometry(f"{w}x{h}+{self.winfo_x() + 80}+{self.winfo_y() + 80}")
+        d.geometry(f"{int(w * self.f)}x{int(h * self.f)}+{self.winfo_x() + 80}+{self.winfo_y() + 80}")
         return d
 
     # ----- 홈 -----
