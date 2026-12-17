@@ -447,8 +447,12 @@ class App:
         if not self.rec:
             return
         if self.chat is None:
-            self.chat = ChatBubble(self.root, self._chat_msg, lambda: not self.v_chatrec.get())
+            self.chat = ChatBubble(self.root, self._chat_msg, lambda: not self.v_chatrec.get(), self._chat_visible)
         self.chat.toggle()
+
+    def _chat_visible(self, vis):
+        # 채팅창을 영상에 찍으려면 반투명 창 캡처가 필요 → 채팅창이 떠 있는 동안만 켠다 (마우스 깜빡임 최소화)
+        _set_layered_capture(self.v_layered.get() or (vis and self.v_chatrec.get()))
 
     def _chat_msg(self, text):
         """보낸 메시지를 녹화 경과 시간과 함께 txt 에 바로 이어 쓴다 (중간에 꺼져도 남음)."""
