@@ -33,7 +33,7 @@ DEFAULT = {
     "fps": 30, "scale": 100, "monitor": 1, "mic": "(기본 마이크)", "use_mic": True,
     "split": False, "split_min": 10, "cursor": True, "beep": False,
     "hk_start": "f9", "hk_stop": "f10", "hk_pause": "f8", "hk_mute": "f7", "hk_app": "f6",
-    "app_on": False, "app_target": appaudio.AUTO,
+    "app_on": False, "layered": False, "app_target": appaudio.AUTO,
 }
 
 # ---------- 마우스 커서 (mss 는 커서를 안 찍으므로 직접 합성) ----------
@@ -65,9 +65,23 @@ def draw_cursor(img, left, top):
 
 
 # ---------- 화면 캡처 ----------
+def _set_layered_capture(on):
+    """mss 의 BitBlt 는 CAPTUREBLT(투명/오버레이 창 포함) 플래그를 쓰는데, 이 플래그가
+    녹화 중 실제 마우스 커서를 계속 깜빡이게 만든다. 기본은 끄고, 필요할 때만 켠다."""
+    import importlib
+    for name in ("mss.windows.gdi", "mss.windows"):
+        try:
+            m = importlib.import_module(name)
+        except Exception:
+            continue
+        if hasattr(m, "CAPTUREBLT"):
+            m.CAPTUREBLT = 0x40000000 if on else 0
+
+
 class ScreenGrabber:
-    def __init__(self, monitor_idx, cursor):
+    def __init__(self, monitor_idx, cursor, layered=False):
         import mss
+        _set_layered_capture(layered)
         self.mss = mss
         self.idx, self.cursor = monitor_idx, cursor
         self.local = threading.local()
@@ -184,6 +198,10 @@ class App:
         ttk.Checkbutton(f, text="마우스 커서 녹화", variable=self.v_cursor).grid(row=r, column=0, columnspan=2, sticky="w", **pad)
         self.v_beep = tk.BooleanVar(value=c["beep"])
         ttk.Checkbutton(f, text="효과음", variable=self.v_beep).grid(row=r, column=2, sticky="w", **pad)
+        r += 1
+        self.v_layered = tk.BooleanVar(value=c["layered"])
+        ttk.Checkbutton(f, text="오버레이·투명 창도 녹화 (켜면 실제 마우스가 깜빡일 수 있음)",
+                        variable=self.v_layered).grid(row=r, column=0, columnspan=3, sticky="w", **pad)
         r += 1
         ttk.Separator(f).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6)
         r += 1
@@ -341,7 +359,7 @@ class App:
         idx = self.mons.index(self.v_mon.get()) + 1
         mic = None if self.v_mic.get() == "(기본 마이크)" else self.v_mic.get()
         try:
-            grab = ScreenGrabber(idx, self.v_cursor.get())
+            grab = ScreenGrabber(idx, self.v_cursor.get(), self.v_layered.get())
         except Exception as e:
             messagebox.showerror("화면 캡처", str(e)); return
         self.appaud = None
@@ -418,7 +436,7 @@ class App:
         c.update(save_dir=self.v_dir.get(), fps=self.v_fps.get(), scale=self.v_scale.get(),
                  monitor=self.mons.index(self.v_mon.get()) + 1, mic=self.v_mic.get(),
                  use_mic=self.v_usemic.get(), split=self.v_split.get(), split_min=self.v_min.get(),
-                 cursor=self.v_cursor.get(), app_on=self.v_apprec.get(), app_target=self.v_apptarget.get(), beep=self.v_beep.get(),
+                 cursor=self.v_cursor.get(), app_on=self.v_apprec.get(), layered=self.v_layered.get(), app_target=self.v_apptarget.get(), beep=self.v_beep.get(),
                  **{k: v.get() for k, v in self.hk.items()})
         os.makedirs(CONF_DIR, exist_ok=True)
         with open(CONF, "w", encoding="utf-8") as f:
