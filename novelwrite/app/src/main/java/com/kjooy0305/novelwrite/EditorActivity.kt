@@ -46,7 +46,10 @@ class EditorActivity : Activity() {
         body = EditText(this).apply {
             hint = "여기에 이야기를 써 내려가세요…"
             setHintTextColor(Pal.SUB); setTextColor(Pal.INK); textSize = 16f
-            typeface = Typeface.SERIF; setLineSpacing(0f, 1.6f)
+            // 한글이 없는 명조(SERIF) 글꼴은 글자마다 다른 글꼴로 대체되어 크기가 들쭉날쭉해진다 → 기본 글꼴 하나만 쓴다.
+            typeface = Typeface.DEFAULT; setLineSpacing(0f, 1.5f); includeFontPadding = false
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             gravity = Gravity.TOP or Gravity.START; background = null
             setPadding(dp(14), dp(12), dp(14), dp(12))
             setText(ep?.body ?: "")
