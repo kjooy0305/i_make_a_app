@@ -128,7 +128,7 @@ mark{background:#ffe27a;border-radius:2px}
 
   <!-- 작품 (화 목록) -->
   <section class="screen" id="novel">
-    <div class="top"><button class="ib" data-back aria-label="뒤로">‹</button><h1 id="nTitle"></h1></div>
+    <div class="top"><button class="ib" data-back aria-label="뒤로">‹</button><h1 id="nTitle"></h1><button class="ib" id="exportBtn" aria-label="텍스트 파일로 내보내기" title="전체를 txt 한 파일로">⤓</button></div>
     <div class="sum" id="nSum"></div>
     <label class="search"><span>🔍</span><input id="q" placeholder="화수(12) · 범위(10~20) · 키워드 · 내용" autocomplete="off"><button id="qx" class="ib" style="width:26px;height:26px;font-size:14px" hidden>✕</button></label>
     <div class="chips" id="chips"></div>
@@ -139,7 +139,7 @@ mark{background:#ffe27a;border-radius:2px}
 
   <!-- 작성 -->
   <section class="screen" id="editor">
-    <div class="top"><button class="ib" data-back aria-label="뒤로">‹</button><h1 id="eHead"></h1><button class="ib" id="saveBtn" style="width:auto;padding:0 14px;border-radius:18px;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:14px">저장</button></div>
+    <div class="top"><button class="ib" data-back aria-label="뒤로">‹</button><h1 id="eHead"></h1><button class="ib" id="copyBtn" aria-label="이 화 복사" title="이 화 복사">⧉</button><button class="ib" id="saveBtn" style="width:auto;padding:0 14px;border-radius:18px;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:14px">저장</button></div>
     <div class="edwrap">
       <input class="title-in" id="eTitle" placeholder="이번 화 제목">
       <div class="kwrow" id="kwRow"></div>
@@ -155,8 +155,8 @@ mark{background:#ffe27a;border-radius:2px}
   <section class="screen" id="settings">
     <div class="top"><button class="ib" data-back aria-label="뒤로">‹</button><h1>설정</h1></div>
     <div class="scroll" style="padding-bottom:40px">
-      <div class="set"><h3>한 화 목표 자수</h3>
-        <label class="f" style="margin:0"><span>공백·줄바꿈을 뺀 글자 수</span><input id="sGoal" type="number" min="100" step="100"></label></div>
+      <div class="set"><h3>새 웹소설 기본 최소 자수</h3>
+        <label class="f" style="margin:0"><span>새 웹소설을 만들 때 미리 채워지는 값 (작품마다 따로 정해요)</span><input id="sGoal" type="number" min="100" step="100"></label></div>
       <div class="set"><div class="sw2"><h3 style="margin:0">미달 테두리 표시</h3><button class="tg" id="sShow" aria-label="토글"></button></div>
         <div class="hint" style="margin-top:6px">목표를 못 채운 화는 작성 화면 테두리와 목록 왼쪽 띠가 아래 색으로 보여요.</div></div>
       <div class="set"><h3>미달 색</h3><div class="sw" id="swUnder"></div></div>
@@ -171,6 +171,7 @@ mark{background:#ffe27a;border-radius:2px}
     <h2>새 웹소설</h2>
     <label class="f"><span>제목</span><input id="nnTitle" placeholder="예) 달빛 아래 검은 탑"></label>
     <label class="f"><span>장르</span><select id="nnGenre" style="width:100%;height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:#fff"><option>판타지</option><option>로맨스</option><option>무협</option><option>현대</option><option>SF</option></select></label>
+    <label class="f"><span>한 화 최소 자수 (공백·줄바꿈 제외)</span><input id="nnGoal" type="number" min="100" step="100" inputmode="numeric"></label>
     <label class="f"><span>표지 색</span></label>
     <div class="sw" id="nnColor" style="margin:-8px 0 18px"></div>
     <div class="row"><button class="btn" data-close>취소</button><button class="btn pri" id="nnOk">만들기</button></div>
@@ -195,9 +196,9 @@ const kwPool=['탑','주인공각성','복선','회귀','동료','전투','과�
 function mkEps(n,hi){const a=[];for(let i=1;i<=n;i++){const c=Math.round(hi*(0.55+rnd()*0.65));const k=[];while(k.length<2+Math.floor(rnd()*2)){const w=kwPool[Math.floor(rnd()*kwPool.length)];if(!k.includes(w))k.push(w)}
   a.push({n:i,title:['첫 번째 문','그림자의 계단','약속','깨어난 불꽃','달빛 아래서','돌아온 사람','균열','침묵의 종','마지막 층'][(i*7)%9]+' '+i,kw:k,body:mkBody(c)})}return a}
 const novels=[
- {id:1,title:'달빛 아래 검은 탑',genre:'판타지',color:'#4a3b6b',eps:mkEps(200,3300)},
- {id:2,title:'회귀한 사서는 쉬고 싶다',genre:'현대',color:'#2f6f73',eps:mkEps(47,3200)},
- {id:3,title:'마왕성 청소 알바',genre:'판타지',color:'#8a4b3a',eps:mkEps(12,3100)},
+ {id:1,title:'달빛 아래 검은 탑',genre:'판타지',color:'#4a3b6b',goal:3000,eps:mkEps(200,3300)},
+ {id:2,title:'회귀한 사서는 쉬고 싶다',genre:'현대',color:'#2f6f73',goal:3000,eps:mkEps(47,3200)},
+ {id:3,title:'마왕성 청소 알바',genre:'판타지',color:'#8a4b3a',goal:2500,eps:mkEps(12,3100)},
 ];
 const colors=['#4a3b6b','#2f6f73','#8a4b3a','#3d5a80','#6b7a3a','#9c3d5a','#3b3b3b'];
 const underC=['#e5484d','#f08a24','#e0b400','#d6409f','#7c5cff'],doneC=['#2f9e6b','#2b7fff','#14a3a3','#8a8a8a','#6aa84f'];
@@ -212,14 +213,14 @@ function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clea
 function applyColors(){const r=document.documentElement.style;r.setProperty('--under',S.under);r.setProperty('--done',S.done)}
 
 /* ---------- 홈 ---------- */
-function underCount(n){return n.eps.filter(e=>cnt(e.body)<S.goal).length}
+function underCount(n){return n.eps.filter(e=>cnt(e.body)<n.goal).length}
 function renderHome(){
   const total=novels.reduce((a,n)=>a+n.eps.reduce((b,e)=>b+cnt(e.body),0),0);
   $('#homeSum').textContent=`작품 ${novels.length}개 · 총 ${fmt(total)}자`;
   $('#novelList').innerHTML=novels.map(n=>{
     const t=n.eps.reduce((b,e)=>b+cnt(e.body),0),u=underCount(n);
     return `<button class="novel" data-id="${n.id}"><div class="cover" style="background:${n.color}">${esc(n.title)}</div>
-      <div class="ninfo"><b>${esc(n.title)}</b><span class="meta"><span class="tag">${n.genre}</span>${n.eps.length}화 · ${fmt(t)}자</span>
+      <div class="ninfo"><b>${esc(n.title)}</b><span class="meta"><span class="tag">${n.genre}</span>${n.eps.length}화 · 최소 ${fmt(n.goal)}자 · ${fmt(t)}자</span>
       <span class="meta">${u?`<span class="warn">목표 미달 ${u}화</span>`:'모든 화 목표 달성 🎉'}</span>
       <div class="bar"><i style="width:${Math.min(100,(n.eps.length-u)/Math.max(1,n.eps.length)*100)}%"></i></div></div></button>`}).join('')+'<div style="height:10px"></div>';
   $$('#novelList .novel').forEach(b=>b.onclick=()=>{cur=novels.find(n=>n.id==b.dataset.id);$('#q').value='';filter='all';openNovel()});
@@ -230,11 +231,12 @@ function openNovel(){show('novel');$('#nTitle').textContent=cur.title;renderEps(
 let nnColor=colors[0];
 function swatches(el,list,sel,fn){el.innerHTML=list.map(c=>`<button style="background:${c}" class="${c===sel?'on':''}" data-c="${c}" aria-label="${c}"></button>`).join('');
   el.querySelectorAll('button').forEach(b=>b.onclick=()=>{fn(b.dataset.c);swatches(el,list,b.dataset.c,fn)})}
-$('#newNovel').onclick=()=>{$('#nnTitle').value='';swatches($('#nnColor'),colors,nnColor,c=>nnColor=c);$('#dimNovel').classList.add('on');setTimeout(()=>$('#nnTitle').focus(),50)};
+$('#newNovel').onclick=()=>{$('#nnTitle').value='';$('#nnGoal').value=S.goal;swatches($('#nnColor'),colors,nnColor,c=>nnColor=c);$('#dimNovel').classList.add('on');setTimeout(()=>$('#nnTitle').focus(),50)};
 $$('[data-close]').forEach(b=>b.onclick=()=>b.closest('.dim').classList.remove('on'));
 $('#dimNovel').onclick=e=>{if(e.target.id==='dimNovel')e.target.classList.remove('on')};
 $('#nnOk').onclick=()=>{const t=$('#nnTitle').value.trim();if(!t){toast('제목을 입력해 주세요');return}
-  novels.unshift({id:Date.now(),title:t,genre:$('#nnGenre').value,color:nnColor,eps:[]});$('#dimNovel').classList.remove('on');renderHome();$('#novelList').scrollTop=0;toast('새 웹소설을 만들었어요')};
+  const g=parseInt($('#nnGoal').value);if(!(g>0)){toast('최소 자수를 입력해 주세요');return}
+  novels.unshift({id:Date.now(),title:t,genre:$('#nnGenre').value,color:nnColor,goal:g,eps:[]});$('#dimNovel').classList.remove('on');renderHome();$('#novelList').scrollTop=0;toast('새 웹소설을 만들었어요')};
 
 /* ---------- 화 목록 + 검색 ---------- */
 function parseQ(q){q=q.trim();let m;
@@ -246,17 +248,17 @@ function snippet(e,q){const t=e.body.replace(/\s+/g,' ');const i=t.toLowerCase()
 function renderEps(){
   const n=cur,q=$('#q').value,P=parseQ(q);$('#qx').hidden=!q;
   const u=underCount(n),t=n.eps.reduce((b,e)=>b+cnt(e.body),0);
-  $('#nSum').innerHTML=`${n.eps.length}화 · ${fmt(t)}자 · 목표 ${fmt(S.goal)}자/화 ${u?` · <span class="warn">미달 ${u}화</span>`:''}`;
+  $('#nSum').innerHTML=`${n.eps.length}화 · ${fmt(t)}자 · 최소 ${fmt(n.goal)}자/화 ${u?` · <span class="warn">미달 ${u}화</span>`:''}`;
   $('#chips').innerHTML=[['all','전체'],['under','미달만'],['done','달성만']].map(([k,l])=>`<button class="chip ${filter===k?'on':''}" data-f="${k}">${l}</button>`).join('');
   $$('#chips .chip').forEach(c=>c.onclick=()=>{filter=c.dataset.f;renderEps()});
   let list=n.eps.slice();
   if(P.type==='n')list=list.filter(e=>e.n===P.a);
   else if(P.type==='r')list=list.filter(e=>e.n>=Math.min(P.a,P.b)&&e.n<=Math.max(P.a,P.b));
   else if(P.type==='t'){const k=P.q.toLowerCase();list=list.filter(e=>e.title.toLowerCase().includes(k)||e.kw.some(w=>w.toLowerCase().includes(k))||e.body.toLowerCase().includes(k))}
-  if(filter==='under')list=list.filter(e=>cnt(e.body)<S.goal);if(filter==='done')list=list.filter(e=>cnt(e.body)>=S.goal);
+  if(filter==='under')list=list.filter(e=>cnt(e.body)<n.goal);if(filter==='done')list=list.filter(e=>cnt(e.body)>=n.goal);
   const showT=P.type==='t';
   $('#epList').innerHTML=(showT||P.type!=='none'?`<div class="meta" style="padding:2px 2px 8px">검색 결과 ${list.length}화</div>`:'')+
-   (list.length?list.slice().reverse().map(e=>{const c=cnt(e.body),un=S.show&&c<S.goal;
+   (list.length?list.slice().reverse().map(e=>{const c=cnt(e.body),un=S.show&&c<n.goal;
     return `<button class="ep ${un?'under':''}" data-n="${e.n}"><div class="epn">${e.n}화</div><div class="ept"><b>${showT?hl(e.title,P.q):esc(e.title)}</b>
      <div class="kw">${e.kw.map(w=>'#'+(showT?hl(w,P.q):esc(w))).join(' ')}</div>${showT?`<div class="snip">${snippet(e,P.q)}</div>`:''}</div>
      <div class="cnt ${un?'u':''}"><b>${fmt(c)}</b>자</div></button>`}).join(''):'<div class="empty">'+(n.eps.length?'찾는 화가 없어요':'아직 쓴 화가 없어요.<br>아래 버튼으로 1화를 써 보세요')+'</div>')+'<div style="height:10px"></div>';
@@ -272,7 +274,7 @@ function openEditor(e){curEp=e;kws=e.kw.slice();show('editor');$('#eHead').textC
 function renderKw(){const r=$('#kwRow');r.innerHTML=kws.map((w,i)=>`<span class="tag">#${esc(w)} <button data-i="${i}" aria-label="삭제">✕</button></span>`).join('')+'<input id="kwIn" placeholder="키워드 입력 후 Enter">';
   r.querySelectorAll('button').forEach(b=>b.onclick=()=>{kws.splice(+b.dataset.i,1);renderKw()});
   const i=$('#kwIn');i.onkeydown=ev=>{if((ev.key==='Enter'||ev.key===',')&&i.value.trim()){ev.preventDefault();kws.push(i.value.trim().replace(/^#/,''));renderKw();$('#kwIn').focus()}else if(ev.key==='Backspace'&&!i.value&&kws.length){kws.pop();renderKw();$('#kwIn').focus()}}}
-function update(){const c=cnt($('#body').value),g=S.goal,ok=c>=g;
+function update(){const c=cnt($('#body').value),g=cur.goal,ok=c>=g;
   $('#cur').textContent=fmt(c);$('#goal').textContent=fmt(g);
   $('#box').className='box'+(!S.show?' off':ok?' done':'');
   $('#pbar').className='pbar'+(ok?' done':'');$('#pfill').style.width=Math.min(100,c/g*100)+'%';
@@ -282,6 +284,20 @@ function persist(){const e=curEp;e.title=$('#eTitle').value.trim()||`${e.n}화`;
   if(e.isNew){delete e.isNew;cur.eps.push(e)}}
 function autosave(){if(!curEp)return;if(curEp.isNew&&!$('#body').value.trim()&&!$('#eTitle').value.trim())return;persist()}
 $('#saveBtn').onclick=()=>{persist();toast('저장했어요 · '+fmt(cnt(curEp.body))+'자')};
+
+/* ---------- 복사 · 내보내기 ---------- */
+function copyText(t){return (navigator.clipboard&&window.isSecureContext?navigator.clipboard.writeText(t):Promise.reject()).catch(()=>{
+  const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();
+  const ok=document.execCommand('copy');a.remove();if(!ok)throw 0})}
+$('#copyBtn').onclick=()=>{const t=$('#eTitle').value.trim()||`${curEp.n}화`,b=$('#body').value;
+  if(!b.trim()){toast('복사할 내용이 없어요');return}
+  copyText(`${curEp.n}화 ${t}\n\n${b}`).then(()=>toast(`${curEp.n}화를 복사했어요 · ${fmt(cnt(b))}자`),()=>toast('복사에 실패했어요'))};
+$('#exportBtn').onclick=()=>{const eps=cur.eps.slice().sort((a,b)=>a.n-b.n);if(!eps.length){toast('내보낼 화가 없어요');return}
+  const sep='\n\n'+'='.repeat(30)+'\n\n';
+  const txt=`${cur.title}\n(${eps.length}화 · ${fmt(eps.reduce((a,e)=>a+cnt(e.body),0))}자)`+sep+eps.map(e=>`${e.n}화 ${e.title}\n\n${e.body}`).join(sep)+'\n';
+  const url=URL.createObjectURL(new Blob(['\ufeff'+txt],{type:'text/plain;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download=`${cur.title.replace(/[\\/:*?"<>|]/g,'_')}.txt`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  toast(`${eps.length}화를 txt 한 파일로 저장했어요`)};
 
 /* ---------- 설정 ---------- */
 function pv(){[['#pvU',S.under],['#pvD',S.done]].forEach(([s,c])=>{$(s).style.borderColor=S.show?c:'var(--line)'})}
