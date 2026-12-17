@@ -194,7 +194,7 @@ let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 function mkBody(n){let t='';while(cnt(t)<n){t+=pool[Math.floor(rnd()*pool.length)]+(rnd()<.25?'\n\n':' ');}return t.trim();}
 const kwPool=['탑','주인공각성','복선','회귀','동료','전투','과거','편지','배신','마법진','노인','고백','함정','결전'];
 function mkEps(n,hi){const a=[];for(let i=1;i<=n;i++){const c=Math.round(hi*(0.55+rnd()*0.65));const k=[];while(k.length<2+Math.floor(rnd()*2)){const w=kwPool[Math.floor(rnd()*kwPool.length)];if(!k.includes(w))k.push(w)}
-  a.push({n:i,title:['첫 번째 문','그림자의 계단','약속','깨어난 불꽃','달빛 아래서','돌아온 사람','균열','침묵의 종','마지막 층'][(i*7)%9]+' '+i,kw:k,body:mkBody(c)})}return a}
+  a.push({n:i,title:['첫 번째 문','그림자의 계단','약속','깨어난 불꽃','달빛 아래서','돌아온 사람','균열','침묵의 종','마지막 층'][(i*7)%9],kw:k,body:mkBody(c)})}return a}
 const novels=[
  {id:1,title:'달빛 아래 검은 탑',genre:'판타지',color:'#4a3b6b',goal:3000,eps:mkEps(200,3300)},
  {id:2,title:'회귀한 사서는 쉬고 싶다',genre:'현대',color:'#2f6f73',goal:3000,eps:mkEps(47,3200)},
