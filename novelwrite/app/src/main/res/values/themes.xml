@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NovelWrite" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#5B4636</item>
+        <item name="android:textColorPrimary">#2B2622</item>
+    </style>
+    <color name="icon_bg">#5B4636</color>
+    <color name="bg">#F4EFE6</color>
+</resources>

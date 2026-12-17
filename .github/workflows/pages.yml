@@ -15,7 +15,6 @@ on:
       - 'vibelink/**'
       - 'rigcheck/**'
       - 'adskip/**'
-      - 'novelwrite/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
