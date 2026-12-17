@@ -28,6 +28,43 @@ def _dpi_aware():
 _dpi_aware()
 
 
+def _ime_font(ev):
+    """한글 조합 중인 글자는 Tk 가 아니라 Windows(IME)가 자기 글꼴로 그린다. 그 글꼴이 입력칸 글꼴과 다르면
+    '조합 중에는 크게(또는 작게), 확정되면 원래 크기'로 보인다. 입력칸 글꼴과 똑같이 맞춰 준다."""
+    try:
+        import ctypes
+        import tkinter.font as tkfont
+        from ctypes import wintypes
+        w = ev.widget
+        f = tkfont.Font(root=w, font=w.cget("font"))
+        size = f.actual("size")
+        px = -size if size < 0 else round(size * w.winfo_fpixels("1i") / 72)
+
+        class LOGFONTW(ctypes.Structure):
+            _fields_ = [("lfHeight", wintypes.LONG), ("lfWidth", wintypes.LONG), ("lfEscapement", wintypes.LONG),
+                        ("lfOrientation", wintypes.LONG), ("lfWeight", wintypes.LONG), ("lfItalic", wintypes.BYTE),
+                        ("lfUnderline", wintypes.BYTE), ("lfStrikeOut", wintypes.BYTE), ("lfCharSet", wintypes.BYTE),
+                        ("lfOutPrecision", wintypes.BYTE), ("lfClipPrecision", wintypes.BYTE), ("lfQuality", wintypes.BYTE),
+                        ("lfPitchAndFamily", wintypes.BYTE), ("lfFaceName", ctypes.c_wchar * 32)]
+
+        lf = LOGFONTW()
+        lf.lfHeight = -abs(px)
+        lf.lfWeight = 700 if f.actual("weight") == "bold" else 400
+        lf.lfCharSet = 129  # HANGUL_CHARSET
+        lf.lfFaceName = f.actual("family")[:31]
+        imm = ctypes.windll.imm32
+        imm.ImmGetContext.restype = wintypes.HANDLE
+        imm.ImmGetContext.argtypes = [wintypes.HWND]
+        imm.ImmSetCompositionFontW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+        imm.ImmReleaseContext.argtypes = [wintypes.HWND, wintypes.HANDLE]
+        h = imm.ImmGetContext(w.winfo_id())
+        if h:
+            imm.ImmSetCompositionFontW(h, ctypes.byref(lf))
+            imm.ImmReleaseContext(w.winfo_id(), h)
+    except Exception:
+        pass  # Windows 가 아니거나 실패해도 입력에는 영향 없음
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -38,6 +75,9 @@ class App(tk.Tk):
         self.configure(bg=BG)
         self.store = core.Store()
         self.option_add("*Font", FONT)
+        for cls in ("Text", "Entry", "TCombobox"):
+            self.bind_class(cls, "<FocusIn>", _ime_font, add="+")
+            self.bind_class(cls, "<KeyPress>", _ime_font, add="+")
         st = ttk.Style(self)
         st.theme_use("clam")
         st.configure("Treeview", rowheight=int(28 * self.f), background=PAPER, fieldbackground=PAPER, foreground=INK, bordercolor=LINE)
