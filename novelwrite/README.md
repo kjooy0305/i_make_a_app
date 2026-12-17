@@ -12,3 +12,7 @@
 ## 빌드·릴리스
 
 `./gradlew assembleDebug`, 테스트는 `./gradlew testDebugUnitTest`. 태그 `novelwrite-vX.Y.Z`를 푸시하면 CI가 서명한 APK를 릴리스합니다.
+
+## PC(Windows) 버전
+
+`desktop/` 폴더에 같은 기능의 PC용 프로그램(파이썬 tkinter)이 있고, 태그 `novelwrite-win-vX.Y.Z` 를 푸시하면 `NovelWrite.exe` 가 릴리스됩니다. 자세한 내용은 `desktop/README.md`.
