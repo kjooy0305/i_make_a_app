@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import numpy as np
 
+import appaudio
 from recorder import Recorder
 
 if sys.platform == "win32":
@@ -25,7 +26,8 @@ DEFAULT = {
     "save_dir": os.path.join(os.path.expanduser("~"), "Videos", "ScreenRec"),
     "fps": 30, "scale": 100, "monitor": 1, "mic": "(기본 마이크)", "use_mic": True,
     "split": False, "split_min": 10, "cursor": True, "beep": False,
-    "hk_start": "f9", "hk_stop": "f10", "hk_pause": "f8", "hk_mute": "f7",
+    "hk_start": "f9", "hk_stop": "f10", "hk_pause": "f8", "hk_mute": "f7", "hk_app": "f6",
+    "app_on": False, "app_target": appaudio.AUTO,
 }
 
 # ---------- 마우스 커서 (mss 는 커서를 안 찍으므로 직접 합성) ----------
@@ -114,6 +116,7 @@ class App:
         self.paused_at = None  # 일시정지 시작 시각
         self.paused_sum = 0.0  # 누적 일시정지 시간
         self.tray = None
+        self.appaud = None
         self.root = tk.Tk()
         self.root.title("화면 녹화기")
         self.root.resizable(False, False)
@@ -146,6 +149,16 @@ class App:
         self.v_usemic = tk.BooleanVar(value=c["use_mic"])
         ttk.Checkbutton(f, text="사용", variable=self.v_usemic).grid(row=r, column=2, **pad)
         r += 1
+        ttk.Label(f, text="앱 소리").grid(row=r, column=0, sticky="w", **pad)
+        self.v_apptarget = tk.StringVar(value=c["app_target"])
+        self.cb_app = ttk.Combobox(f, textvariable=self.v_apptarget, values=appaudio.app_choices(), width=35)
+        self.cb_app.grid(row=r, column=1, **pad)
+        ttk.Button(f, text="새로고침", command=lambda: self.cb_app.configure(values=appaudio.app_choices())).grid(row=r, column=2, **pad)
+        r += 1
+        self.v_apprec = tk.BooleanVar(value=c["app_on"])
+        ttk.Checkbutton(f, text="선택한 앱의 소리만 녹음 (마이크와 함께, 다른 앱 소리는 제외)",
+                        variable=self.v_apprec).grid(row=r, column=0, columnspan=3, sticky="w", **pad)
+        r += 1
         ttk.Label(f, text="프레임(fps)").grid(row=r, column=0, sticky="w", **pad)
         self.v_fps = tk.IntVar(value=c["fps"])
         ttk.Combobox(f, textvariable=self.v_fps, values=[15, 24, 30, 60], width=6, state="readonly").grid(row=r, column=1, sticky="w", **pad)
@@ -169,7 +182,7 @@ class App:
         r += 1
         self.hk = {}
         for key, label in [("hk_start", "녹화 시작"), ("hk_stop", "녹화 종료"),
-                           ("hk_pause", "일시정지/재시작"), ("hk_mute", "음성 끄기/켜기")]:
+                           ("hk_pause", "일시정지/재시작"), ("hk_mute", "음성 끄기/켜기"), ("hk_app", "앱 소리 켜기/끄기")]:
             ttk.Label(f, text=label).grid(row=r, column=0, sticky="w", **pad)
             v = tk.StringVar(value=c[key]); self.hk[key] = v
             ttk.Label(f, textvariable=v, width=20, relief="sunken", anchor="center").grid(row=r, column=1, **pad)
@@ -205,6 +218,8 @@ class App:
         e = self._elapsed()
         t = f"{e // 3600:d}:{e // 60 % 60:02d}:{e % 60:02d}"
         flags = ("일시정지" if self.rec.paused else "녹화 중") + (" · 음성 꺼짐" if self.rec.muted else "")
+        if self.appaud:
+            flags += " · " + self.appaud.status()
         return f"{flags} {t}"
 
     def _start_tray(self):
@@ -217,6 +232,7 @@ class App:
             pystray.MenuItem(lambda i: self._state_text(), None, enabled=False),
             pystray.MenuItem("일시정지 / 재시작", q("pause"), enabled=lambda i: bool(self.rec)),
             pystray.MenuItem("음성 끄기 / 켜기", q("mute"), enabled=lambda i: bool(self.rec)),
+            pystray.MenuItem("앱 소리 켜기 / 끄기", q("app"), enabled=lambda i: bool(self.rec and self.appaud)),
             pystray.MenuItem("녹화 강제 중지 (저장)", q("stop"), enabled=lambda i: bool(self.rec)),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("설정창 열기", q("show"), default=True),
@@ -260,7 +276,7 @@ class App:
             except Exception:
                 pass
         self._hk_handles = []
-        for key, ev in [("hk_start", "start"), ("hk_stop", "stop"), ("hk_pause", "pause"), ("hk_mute", "mute")]:
+        for key, ev in [("hk_start", "start"), ("hk_stop", "stop"), ("hk_pause", "pause"), ("hk_mute", "mute"), ("hk_app", "app")]:
             try:
                 self._hk_handles.append(
                     keyboard.add_hotkey(self.hk[key].get(), lambda e=ev: self.events.put(e)))
@@ -286,7 +302,7 @@ class App:
         try:
             while True:
                 ev = self.events.get_nowait()
-                {"start": self._start, "stop": self._stop, "pause": self._pause, "mute": self._mute,
+                {"start": self._start, "stop": self._stop, "pause": self._pause, "mute": self._mute, "app": self._app,
                  "show": self._show, "quit": self._quit}[ev]()
         except queue.Empty:
             pass
@@ -309,7 +325,17 @@ class App:
             grab = ScreenGrabber(idx, self.v_cursor.get())
         except Exception as e:
             messagebox.showerror("화면 캡처", str(e)); return
-        self.rec = Recorder(grab, grab.size, self.v_dir.get(), fps=self.v_fps.get(),
+        self.appaud = None
+        if sys.platform == "win32":
+            on = self.v_apprec.get()
+            if on:
+                try:
+                    import proctap  # noqa: F401
+                except Exception as e:
+                    messagebox.showwarning("앱 소리", f"앱 소리 녹음을 쓸 수 없어 마이크만 녹음합니다.\n{e}")
+                    on = False
+            self.appaud = appaudio.AppAudio(appaudio.choice_to_exe(self.v_apptarget.get()), enabled=on)
+        self.rec = Recorder(grab, grab.size, self.v_dir.get(), fps=self.v_fps.get(), app_audio=self.appaud,
                             seg_seconds=self.v_min.get() * 60 if self.v_split.get() else 0,
                             mic_device=mic, use_mic=self.v_usemic.get(),
                             scale=self.v_scale.get() / 100)
@@ -332,12 +358,16 @@ class App:
         if not self.rec:
             return
         rec, self.rec = self.rec, None
+        err_app = self.appaud.error if self.appaud else None
+        self.appaud = None
         self._beep(440)
         files = rec.stop()
         self.root.deiconify()
         msg = "저장 완료:\n" + "\n".join(files)
         if rec.error:
             msg += "\n\n알림: " + rec.error
+        if err_app:
+            msg += "\n\n앱 소리 알림: " + err_app
         self.v_status.set(f"저장됨 ({len(files)}개 파일)")
         self._update_tray()
         messagebox.showinfo("녹화 종료", msg)
@@ -358,12 +388,18 @@ class App:
             self._beep(500 if self.rec.toggle_mute() else 900)
             self._update_tray()
 
+    def _app(self):
+        if self.rec and self.appaud:
+            on = self.appaud.toggle()
+            self._beep(900 if on else 500)
+            self._update_tray()
+
     def _save_cfg(self):
         c = self.cfg
         c.update(save_dir=self.v_dir.get(), fps=self.v_fps.get(), scale=self.v_scale.get(),
                  monitor=self.mons.index(self.v_mon.get()) + 1, mic=self.v_mic.get(),
                  use_mic=self.v_usemic.get(), split=self.v_split.get(), split_min=self.v_min.get(),
-                 cursor=self.v_cursor.get(), beep=self.v_beep.get(),
+                 cursor=self.v_cursor.get(), app_on=self.v_apprec.get(), app_target=self.v_apptarget.get(), beep=self.v_beep.get(),
                  **{k: v.get() for k, v in self.hk.items()})
         os.makedirs(CONF_DIR, exist_ok=True)
         with open(CONF, "w", encoding="utf-8") as f:

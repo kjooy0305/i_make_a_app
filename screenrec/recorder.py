@@ -139,7 +139,7 @@ class SegmentWriter:
 
 class Recorder:
     def __init__(self, grab, size, out_dir, fps=30, seg_seconds=0, mic_device=None, use_mic=True,
-                 scale=1.0, crf=23, preset="veryfast", sr=48000, mic_source=None):
+                 scale=1.0, crf=23, preset="veryfast", sr=48000, mic_source=None, app_audio=None):
         """grab(): BGR(h,w,3) uint8 배열 반환. size=(w,h) 원본 크기.
         mic_source: 테스트용 가짜 마이크. 없으면 sounddevice 사용."""
         self.grab = grab
@@ -150,6 +150,7 @@ class Recorder:
         self.use_mic, self.mic_device, self.sr = use_mic, mic_device, sr
         self.crf, self.preset = crf, preset
         self.mic_source = mic_source
+        self.app_audio = app_audio  # 앱 소리(AppAudio). 마이크와 섞여 같은 소리 트랙에 들어감
         self.paused = False
         self.muted = False
         self.error = None
@@ -164,16 +165,26 @@ class Recorder:
     def start(self):
         os.makedirs(self.out_dir, exist_ok=True)
         base = "rec_" + time.strftime("%Y%m%d_%H%M%S")
-        has_audio = self.use_mic
-        if has_audio and self.mic_source is None:
+        has_audio = self.use_mic or (self.app_audio is not None and self.app_audio.enabled)
+        self._src = self.mic_source
+        if not self.use_mic and has_audio and self._src is None:
+            # 마이크 없이 앱 소리만: 시계 역할만 하는 무음 마이크를 쓴다
+            self._src = lambda k: np.zeros(k, np.int16)
+        if self.app_audio is not None:
+            self.app_audio.start()
+        if has_audio and self.use_mic and self._src is None:
             try:
                 import sounddevice as sd
                 self._stream = sd.InputStream(samplerate=self.sr, channels=1, dtype="int16",
                                               device=self.mic_device, callback=self._on_audio,
                                               blocksize=1024)
-            except Exception as e:  # 마이크 없음/열기 실패 → 영상만 녹화
-                self.error = f"마이크를 열 수 없어 영상만 녹화합니다: {e}"
-                has_audio = False
+            except Exception as e:  # 마이크 없음/열기 실패
+                if self.app_audio is not None and self.app_audio.enabled:
+                    self.error = f"마이크를 열 수 없어 앱 소리만 녹음합니다: {e}"
+                    self._src = lambda k: np.zeros(k, np.int16)
+                else:
+                    self.error = f"마이크를 열 수 없어 영상만 녹화합니다: {e}"
+                    has_audio = False
         self.writer = SegmentWriter(self.out_dir, base, self.w, self.h, self.fps, self.sr,
                                     has_audio, self.seg_seconds, self.crf, self.preset)
         self._has_audio = has_audio
@@ -181,7 +192,7 @@ class Recorder:
         self._t.start()
         self._v = threading.Thread(target=self._video_loop, daemon=True)
         self._v.start()
-        if self.mic_source is not None and has_audio:
+        if self._src is not None and has_audio:
             self._m = threading.Thread(target=self._fake_mic_loop, daemon=True)
             self._m.start()
         if self._stream is not None:
@@ -190,10 +201,12 @@ class Recorder:
     def toggle_pause(self):
         with self._lock:
             self.paused = not self.paused
+        if self.app_audio is not None:
+            self.app_audio.clear()  # 정지 중 쌓인 소리가 재시작 때 섞이지 않게
         return self.paused
 
     def toggle_mute(self):
-        self.muted = not self.muted
+        self.muted = not self.muted  # 마이크만 끈다 (앱 소리는 별도 단축키)
         return self.muted
 
     def stop(self):
@@ -204,18 +217,27 @@ class Recorder:
             except Exception:
                 pass
         self._v.join()
-        if self.mic_source is not None and self._has_audio:
+        if self._src is not None and self._has_audio:
             self._m.join()
+        if self.app_audio is not None:
+            self.app_audio.stop()
         self._q.put(None)
         self._t.join()
         return self.files
 
     # ---- 내부 ----
+    def _mix(self, mic):
+        """마이크 + 앱 소리를 더한다 (넘치면 잘라냄)."""
+        if self.app_audio is None:
+            return mic
+        app = self.app_audio.read(len(mic))
+        return np.clip(mic.astype(np.int32) + app, -32768, 32767).astype(np.int16)
+
     def _on_audio(self, indata, frames, t, status):
         if self.paused or self._stop.is_set():
             return
-        data = np.zeros(frames, np.int16) if self.muted else indata[:, 0].copy()
-        self._q.put(("a", data))
+        mic = np.zeros(frames, np.int16) if self.muted else indata[:, 0].copy()
+        self._q.put(("a", self._mix(mic)))
 
     def _fake_mic_loop(self):
         # 테스트용: 실시간 속도로 소리 블록 생성
@@ -228,9 +250,9 @@ class Recorder:
                 pause_total += time.monotonic() - pstart; pstart = None
             active = time.monotonic() - t0 - pause_total
             while sent < int(active * self.sr) and not self._stop.is_set():
-                blk = self.mic_source(1024)
+                blk = self._src(1024)
                 if self.muted: blk = np.zeros_like(blk)
-                self._q.put(("a", blk)); sent += 1024
+                self._q.put(("a", self._mix(blk))); sent += 1024
             time.sleep(0.005)
 
     def _video_loop(self):
