@@ -7,6 +7,7 @@
 - Enter = 보내기(기록), Esc 또는 단축키 한 번 더 = 닫기. 입력이 없으면 몇 초 뒤 저절로 사라진다.
 - 기본으로 녹화 영상에는 찍히지 않는다 (Windows 의 '캡처에서 제외').
 """
+import collections
 import ctypes
 import sys
 import time
@@ -119,7 +120,10 @@ class _BubbleWindow:
 class _InputWindow:
     """Windows 기본 EDIT 을 독립 창으로 띄운 입력칸 — 한글 조합 글자가 그 자리에서 바로 보인다."""
 
-    def __init__(self, owner, x, y, w, h, font_px, on_enter, on_esc, on_key):
+    def __init__(self, owner, x, y, w, h, font_px, events):
+        # 주의: 아래 창 프로시저는 Tk 가 화면 메시지를 처리하는 도중에 불린다. 그 안에서 Tk 기능
+        # (after 등)을 부르면 파이썬이 통째로 죽는다. 그래서 여기서는 '무슨 키가 눌렸는지'만
+        # events 에 적어 두고, 실제 처리는 ChatBubble 이 타이머로 꺼내서 한다.
         self.hwnd = _u.CreateWindowExW(EX_LAYERED | EX_TOPMOST | EX_TOOL, "EDIT", "",
                                        WS_POPUP | 0x80, x, y, w, h, owner, None, None, None)  # ES_AUTOHSCROLL
         if not self.hwnd:
@@ -131,10 +135,10 @@ class _InputWindow:
         def proc(hwnd, msg, wp, lp):
             if msg == 0x100:                                      # WM_KEYDOWN
                 if wp == 0x0D:
-                    on_enter(); return 0
+                    events.append("enter"); return 0
                 if wp == 0x1B:
-                    on_esc(); return 0
-                on_key()
+                    events.append("esc"); return 0
+                events.append("key")
             elif msg == 0x102 and wp in (0x0D, 0x1B):             # WM_CHAR: 경고음 방지
                 return 0
             return _u.CallWindowProcW(self._old, hwnd, msg, wp, lp)
@@ -191,7 +195,8 @@ class ChatBubble:
         self.visible = False
         self.msgs = []
         self.bw = self.inp = self.art = None
-        self._anim = self._idle = None
+        self._anim = self._idle = self._poll_id = None
+        self._events = collections.deque()
         self._prev_fg = None
         self.k = max(1.0, root.winfo_fpixels("1i") / 96.0)
 
@@ -211,10 +216,8 @@ class ChatBubble:
         self.x, self.y = (sw - a.W) // 2, sh - a.H - a.f(24)
         self.bw = _BubbleWindow(a.W, a.H)
         ix, iy, iw, ih = a.input_rect
-        send = lambda: self.root.after(0, self._send)
-        esc = lambda: self.root.after(0, self.hide)
-        self.inp = _InputWindow(self.bw.hwnd, self.x + ix, self.y + iy, iw, ih, a.f(17), send, esc,
-                                self._reset_idle)
+        self._events.clear()
+        self.inp = _InputWindow(self.bw.hwnd, self.x + ix, self.y + iy, iw, ih, a.f(17), self._events)
         aff = 0x11 if self.exclude_capture() else 0               # WDA_EXCLUDEFROMCAPTURE
         _u.SetWindowDisplayAffinity(self.bw.hwnd, aff)
         _u.SetWindowDisplayAffinity(self.inp.hwnd, aff)
@@ -222,6 +225,7 @@ class ChatBubble:
         self._ensure_focus(6)                                     # 떠오르는 중에도 바로 칠 수 있게
         self._play("in")
         self._reset_idle()
+        self._poll()
 
     def hide(self, instant=False):
         if not self.visible:
@@ -263,6 +267,22 @@ class ChatBubble:
         self.art = BubbleArt(self.k, self.msgs)                   # 새 메시지가 들어간 그림
         self._play("pop")
         self._reset_idle()
+
+    def _poll(self):
+        """입력칸이 적어 둔 키 이벤트를 꺼내 처리 (Tk 타이머에서 실행 → 안전)"""
+        self._poll_id = None
+        while self._events:
+            ev = self._events.popleft()
+            if not self.visible:
+                break
+            if ev == "enter":
+                self._send()
+            elif ev == "esc":
+                self.hide()
+            else:
+                self._reset_idle()
+        if self.visible:
+            self._poll_id = self.root.after(25, self._poll)
 
     def _reset_idle(self):
         self._cancel_idle()
@@ -308,6 +328,9 @@ class ChatBubble:
 
     def _destroy(self):
         self._stop_anim()
+        if self._poll_id and not self.visible:
+            self.root.after_cancel(self._poll_id)
+            self._poll_id = None
         was = self.bw is not None
         for o in (self.inp, self.bw):
             if o is not None:
