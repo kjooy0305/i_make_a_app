@@ -1,0 +1,25 @@
+name: "[화면 녹화기] 채팅창 Windows 시험"
+
+on:
+  push:
+    branches:
+      - 'screenrec-chat-test'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy pillow
+      - name: Run
+        working-directory: screenrec
+        run: python tests/win_chat_test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chat-test
+          path: screenrec/tests/out

@@ -1,160 +1,252 @@
-"""녹화 중 메모용 '물방울 채팅창'.
+"""녹화 중 메모용 '물방울 채팅창' (Windows 전용).
 
-- 단축키로 물방울처럼 떠오르며 나타나고, 닫을 때는 위로 떠오르며 방울이 터지듯 사라진다.
+- 그림은 bubbleart.py 가 Pillow 로 부드럽게 그리고, 여기서는 그 그림을 '픽셀 단위 반투명 창'에 띄운다.
+  → 가장자리가 매끄럽고 그림자·유리 질감·크기 변화(출렁임) 애니메이션이 가능.
+- 입력칸은 Windows 기본 EDIT 창을 말풍선 위에 겹쳐 놓는다.
+  (Tk 입력칸은 한글 조합 중인 글자를 바로 보여 주지 못해서, Windows 가 직접 그리는 입력칸을 쓴다.)
 - Enter = 보내기(기록), Esc 또는 단축키 한 번 더 = 닫기. 입력이 없으면 몇 초 뒤 저절로 사라진다.
-- 기본으로 녹화 영상에는 찍히지 않는다 (Windows 의 '캡처에서 제외' 기능).
+- 기본으로 녹화 영상에는 찍히지 않는다 (Windows 의 '캡처에서 제외').
 """
 import ctypes
-import math
-import random
 import sys
-import tkinter as tk
-import tkinter.font as tkfont
+import time
 
-KEY = "#ff00ff"          # 투명 처리할 색
-BODY, EDGE, SHINE = "#e9f7ff", "#9fd3f2", "#ffffff"
-PILL, PILL_EDGE, TXT = "#c4e8ff", "#8cc9ee", "#17415c"
-MAX_MSG = 4
+import numpy as np
+
+from bubbleart import DUR, BubbleArt
+
 IDLE_HIDE_MS = 6000
+WIN = sys.platform == "win32"
+
+if WIN:
+    from ctypes import wintypes
+    _u, _g, _k32 = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32
+    P = ctypes.c_void_p
+    _WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, P, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t)
+
+    class _BMIH(ctypes.Structure):
+        _fields_ = [("biSize", wintypes.DWORD), ("biWidth", ctypes.c_long), ("biHeight", ctypes.c_long),
+                    ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+                    ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", ctypes.c_long),
+                    ("biYPelsPerMeter", ctypes.c_long), ("biClrUsed", wintypes.DWORD),
+                    ("biClrImportant", wintypes.DWORD)]
+
+    class _BLEND(ctypes.Structure):
+        _fields_ = [("op", ctypes.c_byte), ("flags", ctypes.c_byte), ("alpha", ctypes.c_ubyte),
+                    ("fmt", ctypes.c_byte)]
+
+    def _sig(fn, res, *args):
+        fn.restype, fn.argtypes = res, list(args)
+
+    _sig(_u.CreateWindowExW, P, wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+         ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, P, P, P, P)
+    _sig(_u.DestroyWindow, wintypes.BOOL, P)
+    _sig(_u.ShowWindow, wintypes.BOOL, P, ctypes.c_int)
+    _sig(_u.GetDC, P, P)
+    _sig(_u.ReleaseDC, ctypes.c_int, P, P)
+    _sig(_u.UpdateLayeredWindow, wintypes.BOOL, P, P, ctypes.POINTER(wintypes.POINT),
+         ctypes.POINTER(wintypes.SIZE), P, ctypes.POINTER(wintypes.POINT), wintypes.DWORD,
+         ctypes.POINTER(_BLEND), wintypes.DWORD)
+    _sig(_u.SetLayeredWindowAttributes, wintypes.BOOL, P, wintypes.DWORD, ctypes.c_ubyte, wintypes.DWORD)
+    _sig(_u.SetWindowDisplayAffinity, wintypes.BOOL, P, wintypes.DWORD)
+    _sig(_u.SetWindowLongPtrW, P, P, ctypes.c_int, P)
+    _sig(_u.CallWindowProcW, ctypes.c_ssize_t, P, P, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t)
+    _sig(_u.SendMessageW, ctypes.c_ssize_t, P, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t)
+    _sig(_u.GetWindowTextLengthW, ctypes.c_int, P)
+    _sig(_u.GetWindowTextW, ctypes.c_int, P, wintypes.LPWSTR, ctypes.c_int)
+    _sig(_u.SetWindowTextW, wintypes.BOOL, P, wintypes.LPCWSTR)
+    _sig(_u.GetForegroundWindow, P)
+    _sig(_u.SetForegroundWindow, wintypes.BOOL, P)
+    _sig(_u.BringWindowToTop, wintypes.BOOL, P)
+    _sig(_u.SetFocus, P, P)
+    _sig(_u.GetWindowThreadProcessId, wintypes.DWORD, P, P)
+    _sig(_u.AttachThreadInput, wintypes.BOOL, wintypes.DWORD, wintypes.DWORD, wintypes.BOOL)
+    _sig(_u.GetSystemMetrics, ctypes.c_int, ctypes.c_int)
+    _sig(_g.CreateCompatibleDC, P, P)
+    _sig(_g.DeleteDC, wintypes.BOOL, P)
+    _sig(_g.CreateDIBSection, P, P, P, wintypes.UINT, ctypes.POINTER(P), P, wintypes.DWORD)
+    _sig(_g.SelectObject, P, P, P)
+    _sig(_g.DeleteObject, wintypes.BOOL, P)
+    _sig(_g.CreateFontW, P, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+         wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+         wintypes.DWORD, wintypes.DWORD, wintypes.LPCWSTR)
+
+    EX_LAYERED, EX_TOPMOST, EX_TRANSPARENT, EX_TOOL, EX_NOACT = 0x80000, 0x8, 0x20, 0x80, 0x08000000
+    WS_POPUP = 0x80000000
 
 
-def _ease_out_back(t):
-    c1 = 1.70158
-    c3 = c1 + 1
-    return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2
+class _BubbleWindow:
+    """픽셀 단위 반투명 창. update(이미지) 로 화면에 그린다. 클릭은 뒤 창으로 통과."""
+
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.hwnd = _u.CreateWindowExW(EX_LAYERED | EX_TOPMOST | EX_TRANSPARENT | EX_TOOL | EX_NOACT,
+                                       "Static", "", WS_POPUP, 0, 0, w, h, None, None, None, None)
+        if not self.hwnd:
+            raise OSError("채팅창을 만들 수 없습니다")
+        self.sdc = _u.GetDC(None)
+        self.mdc = _g.CreateCompatibleDC(self.sdc)
+        bmi = _BMIH(ctypes.sizeof(_BMIH), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)   # 위→아래, 32비트
+        self.bits = P()
+        self.bmp = _g.CreateDIBSection(self.sdc, ctypes.byref(bmi), 0, ctypes.byref(self.bits), None, 0)
+        self.old = _g.SelectObject(self.mdc, self.bmp)
+        self.shown = False
+
+    def update(self, img, x, y):
+        a = np.asarray(img, dtype=np.uint8)                       # RGBA
+        al = a[..., 3:4].astype(np.uint16)
+        out = np.empty_like(a)
+        out[..., :3] = ((a[..., 2::-1].astype(np.uint16) * al + 127) // 255).astype(np.uint8)  # BGR, 알파 곱
+        out[..., 3] = a[..., 3]
+        ctypes.memmove(self.bits, out.ctypes.data, out.nbytes)
+        ok = _u.UpdateLayeredWindow(self.hwnd, self.sdc, ctypes.byref(wintypes.POINT(x, y)),
+                                    ctypes.byref(wintypes.SIZE(self.w, self.h)), self.mdc,
+                                    ctypes.byref(wintypes.POINT(0, 0)), 0,
+                                    ctypes.byref(_BLEND(0, 0, 255, 1)), 2)   # ULW_ALPHA
+        if not self.shown:
+            _u.ShowWindow(self.hwnd, 4)                           # SW_SHOWNOACTIVATE
+            self.shown = True
+        return bool(ok)
+
+    def close(self):
+        _g.SelectObject(self.mdc, self.old)
+        _g.DeleteObject(self.bmp)
+        _g.DeleteDC(self.mdc)
+        _u.ReleaseDC(None, self.sdc)
+        _u.DestroyWindow(self.hwnd)
 
 
-def _rr(c, x1, y1, x2, y2, r, **kw):
-    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
-           x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
-    return c.create_polygon(pts, smooth=True, **kw)
+class _InputWindow:
+    """Windows 기본 EDIT 을 독립 창으로 띄운 입력칸 — 한글 조합 글자가 그 자리에서 바로 보인다."""
+
+    def __init__(self, owner, x, y, w, h, font_px, on_enter, on_esc, on_key):
+        self.hwnd = _u.CreateWindowExW(EX_LAYERED | EX_TOPMOST | EX_TOOL, "EDIT", "",
+                                       WS_POPUP | 0x80, x, y, w, h, owner, None, None, None)  # ES_AUTOHSCROLL
+        if not self.hwnd:
+            raise OSError("입력칸을 만들 수 없습니다")
+        self.set_alpha(0.0)
+        self.font = _g.CreateFontW(-font_px, 0, 0, 0, 400, 0, 0, 0, 129, 0, 0, 5, 0, "Malgun Gothic")
+        _u.SendMessageW(self.hwnd, 0x30, self.font or 0, 1)       # WM_SETFONT
+
+        def proc(hwnd, msg, wp, lp):
+            if msg == 0x100:                                      # WM_KEYDOWN
+                if wp == 0x0D:
+                    on_enter(); return 0
+                if wp == 0x1B:
+                    on_esc(); return 0
+                on_key()
+            elif msg == 0x102 and wp in (0x0D, 0x1B):             # WM_CHAR: 경고음 방지
+                return 0
+            return _u.CallWindowProcW(self._old, hwnd, msg, wp, lp)
+
+        self._proc = _WNDPROC(proc)                               # 참조 유지 필수
+        self._old = _u.SetWindowLongPtrW(self.hwnd, -4, ctypes.cast(self._proc, P))
+        _u.ShowWindow(self.hwnd, 5)
+
+    def set_alpha(self, a):
+        _u.SetLayeredWindowAttributes(self.hwnd, 0, int(max(0.0, min(1.0, a)) * 255), 2)
+
+    def get(self):
+        n = _u.GetWindowTextLengthW(self.hwnd)
+        buf = ctypes.create_unicode_buffer(n + 1)
+        _u.GetWindowTextW(self.hwnd, buf, n + 1)
+        return buf.value
+
+    def clear(self):
+        _u.SetWindowTextW(self.hwnd, "")
+
+    def focus(self):
+        """다른 앱(게임 등)이 앞에 있어도 입력 포커스를 가져온다."""
+        fg = _u.GetForegroundWindow()
+        t_fg = _u.GetWindowThreadProcessId(fg, None) if fg else 0
+        t_me = _k32.GetCurrentThreadId()
+        if t_fg and t_fg != t_me:
+            _u.AttachThreadInput(t_fg, t_me, True)
+        _u.SetForegroundWindow(self.hwnd)
+        _u.BringWindowToTop(self.hwnd)
+        _u.SetFocus(self.hwnd)
+        if t_fg and t_fg != t_me:
+            _u.AttachThreadInput(t_fg, t_me, False)
+
+    def hide(self):
+        _u.ShowWindow(self.hwnd, 0)
+
+    def close(self):
+        _u.SetWindowLongPtrW(self.hwnd, -4, self._old)
+        _u.DestroyWindow(self.hwnd)
+        if self.font:
+            _g.DeleteObject(self.font)
 
 
 class ChatBubble:
-    def __init__(self, root, on_send, exclude_capture=lambda: True):
-        self.root, self.on_send, self.exclude_capture = root, on_send, exclude_capture
-        self.win = None
+    def __init__(self, root, on_send, exclude_capture=lambda: True, on_visible=lambda v: None):
+        self.root, self.on_send = root, on_send
+        self.exclude_capture, self.on_visible = exclude_capture, on_visible
         self.visible = False
         self.msgs = []
-        self._anim = None
-        self._idle = None
+        self.bw = self.inp = self.art = None
+        self._anim = self._idle = None
         self._prev_fg = None
         self.k = max(1.0, root.winfo_fpixels("1i") / 96.0)
 
     # ---------- 공개 ----------
     def toggle(self):
-        if self.visible:
-            self.hide()
-        else:
-            self.show()
+        self.hide() if self.visible else self.show()
 
     def show(self):
-        if self.visible:
+        if self.visible or not WIN:
             return
+        self._destroy()                                           # 퇴장 애니메이션 중이면 정리
         self.visible = True
-        self._prev_fg = self._fg_hwnd()
-        self._build()
-        self._animate_in()
+        self._prev_fg = _u.GetForegroundWindow()
+        self.art = BubbleArt(self.k, self.msgs)
+        a = self.art
+        sw, sh = _u.GetSystemMetrics(0), _u.GetSystemMetrics(1)
+        self.x, self.y = (sw - a.W) // 2, sh - a.H - a.f(24)
+        self.bw = _BubbleWindow(a.W, a.H)
+        ix, iy, iw, ih = a.input_rect
+        send = lambda: self.root.after(0, self._send)
+        esc = lambda: self.root.after(0, self.hide)
+        self.inp = _InputWindow(self.bw.hwnd, self.x + ix, self.y + iy, iw, ih, a.f(17), send, esc,
+                                self._reset_idle)
+        aff = 0x11 if self.exclude_capture() else 0               # WDA_EXCLUDEFROMCAPTURE
+        _u.SetWindowDisplayAffinity(self.bw.hwnd, aff)
+        _u.SetWindowDisplayAffinity(self.inp.hwnd, aff)
+        self.on_visible(True)
+        self.inp.focus()                                          # 떠오르는 중에도 바로 칠 수 있게
+        self._play("in")
+        self._reset_idle()
 
     def hide(self, instant=False):
         if not self.visible:
             return
         self.visible = False
         self._cancel_idle()
-        if instant or self.win is None:
+        if instant or self.bw is None:
             self._destroy()
             return
-        self._animate_out()
+        self.inp.hide()
+        self._restore_focus()
+        self._play("out", self._destroy)
 
     def reset(self):
         self.msgs = []
 
-    # ---------- 만들기 ----------
-    def _fp(self, v):
-        return int(v * self.k)
-
-    def _build(self):
-        k = self._fp
-        self.W = k(360)
-        self.H = k(18) + MAX_MSG * k(32) + k(50) + k(34) + k(90)  # 최대 높이로 고정 (+꼬리, 떠오를 여유)
-        w = self.win = tk.Toplevel(self.root)
-        w.overrideredirect(True)
-        w.attributes("-topmost", True)
-        w.configure(bg=KEY)
-        try:
-            w.attributes("-transparentcolor", KEY)
-        except tk.TclError:
-            pass
-        try:
-            w.attributes("-alpha", 0.0)
-        except tk.TclError:
-            pass
-        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        x, y = (sw - self.W) // 2, sh - self.H - k(70)
-        w.geometry(f"{self.W}x{self.H}+{x}+{y}")
-        self.c = tk.Canvas(w, width=self.W, height=self.H, bg=KEY, highlightthickness=0, bd=0)
-        self.c.pack()
-        self.font = tkfont.Font(family="Malgun Gothic", size=10)
-        self.entry = tk.Entry(self.c, relief="flat", bd=0, bg="#ffffff", fg=TXT, insertbackground=TXT,
-                              font=("Malgun Gothic", 11))
-        self._entry_item = self.c.create_window(k(24), 0, window=self.entry, anchor="nw",
-                                                width=self.W - k(48), height=k(30), tags=("all",))
-        self._draw()
-        self.entry.bind("<Return>", lambda e: self._send())
-        self.entry.bind("<Escape>", lambda e: self.hide())
-        self.entry.bind("<Key>", lambda e: self._reset_idle())
-        w.update_idletasks()
-        self._apply_capture_exclusion()
-
-    def _draw(self):
-        k, c = self._fp, self.c
-        c.delete("shape")
-        n = len(self.msgs[-MAX_MSG:])
-        body_h = k(18) + n * k(32) + k(8) + k(30) + k(12)   # 위 여백 + 메시지 + 입력줄 + 아래 여백
-        bot = self.H - k(90)                 # 꼬리 끝 y (고정)
-        body_bot = bot - k(34)
-        top = body_bot - body_h
-        c.coords(self._entry_item, k(24), body_bot - k(12) - k(30))
-        # 본체(물방울 유리 느낌)
-        _rr(c, k(8), top, self.W - k(8), body_bot, k(26), fill=BODY, outline=EDGE, width=2, tags=("all", "shape"))
-        c.create_arc(k(20), top + k(8), k(70), top + k(44), start=95, extent=70, style="arc",
-                     outline=SHINE, width=3, tags=("all", "shape"))
-        c.create_oval(k(78), top + k(11), k(86), top + k(16), fill=SHINE, outline="", tags=("all", "shape"))
-        # 꼬리: 작은 방울 둘
-        cx = self.W // 2
-        c.create_oval(cx - k(9), bot - k(30), cx + k(9), bot - k(12), fill=BODY, outline=EDGE, width=2, tags=("all", "shape"))
-        c.create_oval(cx - k(4), bot - k(9), cx + k(4), bot - k(1), fill=BODY, outline=EDGE, width=2, tags=("all", "shape"))
-        # 지난 메시지 (오래된 게 위, 새 게 아래)
-        y = top + k(18)
-        for m in self.msgs[-MAX_MSG:]:
-            t = self._clip(m)
-            wd = self.font.measure(t) + k(26)
-            x2 = self.W - k(24)
-            _rr(c, x2 - wd, y, x2, y + k(26), k(13), fill=PILL, outline=PILL_EDGE, tags=("all", "shape"))
-            c.create_text(x2 - wd // 2, y + k(13), text=t, font=self.font, fill=TXT, tags=("all", "shape"))
-            y += k(32)
-
-    def _clip(self, m):
-        limit = self.W - self._fp(110)
-        if self.font.measure(m) <= limit:
-            return m
-        while m and self.font.measure(m + "…") > limit:
-            m = m[:-1]
-        return m + "…"
-
     # ---------- 동작 ----------
     def _send(self):
-        text = self.entry.get().strip()
+        if not self.visible or self.inp is None:
+            return
+        text = self.inp.get().strip()
         if not text:
             return
-        self.entry.delete(0, "end")
+        self.inp.clear()
         self.msgs.append(text)
         try:
             self.on_send(text)
         except Exception:
             pass
-        self._draw()
-        self._pop()
+        self.art = BubbleArt(self.k, self.msgs)                   # 새 메시지가 들어간 그림
+        self._play("pop")
         self._reset_idle()
 
     def _reset_idle(self):
@@ -168,168 +260,54 @@ class ChatBubble:
 
     def _idle_hide(self):
         self._idle = None
-        if self.visible and not self.entry.get().strip():
+        if self.visible and self.inp and not self.inp.get().strip():
             self.hide()
         elif self.visible:
             self._reset_idle()
 
-    # ---------- 애니메이션 ----------
+    # ---------- 애니메이션 (실제 흐른 시간 기준 → 컴퓨터가 느려도 속도 일정) ----------
+    def _play(self, mode, done=None):
+        self._stop_anim()
+        self._mode, self._t0, self._done = mode, time.perf_counter(), done
+        self._tick()
+
+    def _tick(self):
+        self._anim = None
+        if self.bw is None:
+            return
+        t = min(1.0, (time.perf_counter() - self._t0) / DUR[self._mode])
+        img, in_a = self.art.frame(self._mode, t)
+        self.bw.update(img, self.x, self.y)
+        if self.inp and self.visible:
+            self.inp.set_alpha(in_a)
+        if t < 1.0:
+            self._anim = self.root.after(6, self._tick)
+        elif self._done:
+            done, self._done = self._done, None
+            done()
+
     def _stop_anim(self):
         if self._anim:
             self.root.after_cancel(self._anim)
             self._anim = None
 
-    def _set_alpha(self, a):
-        try:
-            self.win.attributes("-alpha", max(0.0, min(0.96, a)))
-        except tk.TclError:
-            pass
-
-    def _bubbles(self, n, spread, rise, life_steps):
-        """작은 물방울들이 떠오르며 사라지는 효과 데이터"""
-        k = self._fp
-        cx, base = self.W // 2, self.H - k(90) - k(20)
-        return [dict(x=cx + random.uniform(-spread, spread) * k(1), y=base + random.uniform(-6, 6) * k(1),
-                     r=random.uniform(2.5, 6.5) * k(1), vx=random.uniform(-0.6, 0.6) * k(1),
-                     vy=-random.uniform(rise * 0.6, rise) * k(1), delay=random.randint(0, life_steps // 3))
-                for _ in range(n)]
-
-    def _draw_bubbles(self, bs, step, life):
-        c = self.c
-        c.delete("fx")
-        for b in bs:
-            s = step - b["delay"]
-            if s < 0 or s > life:
-                continue
-            p = s / life
-            x, y = b["x"] + b["vx"] * s, b["y"] + b["vy"] * s
-            r = b["r"] * (1 - 0.5 * p)
-            c.create_oval(x - r, y - r, x + r, y + r, outline=EDGE if p < 0.85 else KEY, fill=BODY,
-                          width=1, tags=("fx",))
-
-    def _animate_in(self):
-        self._stop_anim()
-        self._focus_later()
-        off0 = self._fp(70)
-        self.c.move("all", 0, off0)
-        bs = self._bubbles(7, 90, 2.2, 22)
-        total, cur = 24, [off0]
-
-        def step(i=[0]):
-            i[0] += 1
-            t = min(1.0, i[0] / total)
-            off = off0 * (1 - _ease_out_back(t))
-            self.c.move("all", 0, off - cur[0])
-            cur[0] = off
-            self._set_alpha(min(1.0, t * 2.4) * 0.96)
-            self._draw_bubbles(bs, i[0], 22)
-            if i[0] < total + 8:
-                self._anim = self.root.after(16, step)
-            else:
-                self.c.delete("fx")
-                self._anim = None
-        step()
-        self._reset_idle()
-
-    def _pop(self):
-        """메시지를 보낼 때 살짝 튕기는 효과"""
-        self._stop_anim()
-        bs = self._bubbles(5, 60, 2.0, 16)
-        k = self._fp
-
-        def step(i=[0]):
-            i[0] += 1
-            self._draw_bubbles(bs, i[0], 16)
-            if i[0] < 20:
-                self._anim = self.root.after(16, step)
-            else:
-                self.c.delete("fx")
-                self._anim = None
-        step()
-
-    def _animate_out(self):
-        self._stop_anim()
-        k = self._fp
-        try:
-            self.entry.configure(state="disabled")
-        except tk.TclError:
-            pass
-        bs = self._bubbles(9, 120, 3.0, 20)
-        total, cur = 20, [0.0]
-
-        def step(i=[0]):
-            i[0] += 1
-            t = min(1.0, i[0] / total)
-            off = -k(110) * (t * t)
-            self.c.move("all", 0, off - cur[0])
-            cur[0] = off
-            self._set_alpha((1 - t) ** 1.4 * 0.96)
-            self._draw_bubbles(bs, i[0], 20)
-            if i[0] < total + 4:
-                self._anim = self.root.after(16, step)
-            else:
-                self._anim = None
-                self._destroy()
-                self._restore_focus()
-        step()
-
     def _destroy(self):
         self._stop_anim()
-        if self.win is not None:
-            try:
-                self.win.destroy()
-            except tk.TclError:
-                pass
-            self.win = None
-
-    # ---------- Windows 보조 ----------
-    def _hwnd(self):
-        if sys.platform != "win32" or self.win is None:
-            return None
-        return ctypes.windll.user32.GetAncestor(ctypes.c_void_p(self.win.winfo_id()), 2)  # GA_ROOT
-
-    def _fg_hwnd(self):
-        return ctypes.windll.user32.GetForegroundWindow() if sys.platform == "win32" else None
-
-    def _apply_capture_exclusion(self):
-        """녹화 화면에 채팅창이 찍히지 않게 한다 (옵션으로 끌 수 있음)."""
-        if sys.platform != "win32":
-            return
-        try:
-            ctypes.windll.user32.SetWindowDisplayAffinity(
-                ctypes.c_void_p(self._hwnd()), 0x11 if self.exclude_capture() else 0)  # WDA_EXCLUDEFROMCAPTURE
-        except Exception:
-            pass
-
-    def _focus_later(self):
-        self.root.after(30, self._focus)
-
-    def _focus(self):
-        """다른 앱(게임 등)이 앞에 있어도 입력 포커스를 가져온다."""
-        if self.win is None:
-            return
-        try:
-            if sys.platform == "win32":
-                u, kk = ctypes.windll.user32, ctypes.windll.kernel32
-                hwnd = self._hwnd()
-                fg = u.GetForegroundWindow()
-                t_fg = u.GetWindowThreadProcessId(fg, None) if fg else 0
-                t_me = kk.GetCurrentThreadId()
-                if t_fg and t_fg != t_me:
-                    u.AttachThreadInput(t_fg, t_me, True)
-                u.SetForegroundWindow(hwnd)
-                u.BringWindowToTop(hwnd)
-                if t_fg and t_fg != t_me:
-                    u.AttachThreadInput(t_fg, t_me, False)
-            self.win.focus_force()
-            self.entry.focus_force()
-        except Exception:
-            pass
+        was = self.bw is not None
+        for o in (self.inp, self.bw):
+            if o is not None:
+                try:
+                    o.close()
+                except Exception:
+                    pass
+        self.inp = self.bw = None
+        if was:
+            self.on_visible(False)
 
     def _restore_focus(self):
         """닫으면 원래 쓰던 창(게임 등)으로 포커스를 돌려준다."""
-        if sys.platform == "win32" and self._prev_fg:
+        if self._prev_fg:
             try:
-                ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(self._prev_fg))
+                _u.SetForegroundWindow(self._prev_fg)
             except Exception:
                 pass
