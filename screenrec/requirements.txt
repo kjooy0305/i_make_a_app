@@ -3,4 +3,6 @@ numpy
 mss
 sounddevice
 keyboard
+pystray
+pillow
 pyinstaller

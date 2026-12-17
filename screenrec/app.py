@@ -5,6 +5,7 @@ import os
 import queue
 import sys
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -109,11 +110,16 @@ class App:
             pass
         self.rec = None
         self.events = queue.Queue()
+        self.t0 = 0.0          # 녹화 시작 시각
+        self.paused_at = None  # 일시정지 시작 시각
+        self.paused_sum = 0.0  # 누적 일시정지 시간
+        self.tray = None
         self.root = tk.Tk()
         self.root.title("화면 녹화기")
         self.root.resizable(False, False)
         self._build()
         self._register_hotkeys()
+        self._start_tray()
         self.root.protocol("WM_DELETE_WINDOW", self._quit)
         self.root.after(100, self._poll)
 
@@ -179,6 +185,72 @@ class App:
         if d:
             self.v_dir.set(d)
 
+    # ----- 시스템 트레이 -----
+    def _tray_image(self, color):
+        from PIL import Image, ImageDraw
+        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.ellipse((6, 6, 58, 58), fill=color, outline=(255, 255, 255, 255), width=4)
+        return img
+
+    def _elapsed(self):
+        if not self.rec or not self.t0:
+            return 0
+        now = self.paused_at or time.time()
+        return int(now - self.t0 - self.paused_sum)
+
+    def _state_text(self):
+        if not self.rec:
+            return "대기 중"
+        e = self._elapsed()
+        t = f"{e // 3600:d}:{e // 60 % 60:02d}:{e % 60:02d}"
+        flags = ("일시정지" if self.rec.paused else "녹화 중") + (" · 음성 꺼짐" if self.rec.muted else "")
+        return f"{flags} {t}"
+
+    def _start_tray(self):
+        try:
+            import pystray
+        except Exception:
+            return  # pystray 없으면 트레이 없이 동작
+        q = lambda ev: (lambda icon=None, item=None: self.events.put(ev))
+        menu = pystray.Menu(
+            pystray.MenuItem(lambda i: self._state_text(), None, enabled=False),
+            pystray.MenuItem("일시정지 / 재시작", q("pause"), enabled=lambda i: bool(self.rec)),
+            pystray.MenuItem("음성 끄기 / 켜기", q("mute"), enabled=lambda i: bool(self.rec)),
+            pystray.MenuItem("녹화 강제 중지 (저장)", q("stop"), enabled=lambda i: bool(self.rec)),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("설정창 열기", q("show"), default=True),
+            pystray.MenuItem("프로그램 종료", q("quit")),
+        )
+        self._colors = {"idle": (120, 120, 120, 255), "rec": (220, 30, 30, 255), "pause": (240, 180, 0, 255)}
+        self.tray = pystray.Icon("ScreenRec", self._tray_image(self._colors["idle"]), "화면 녹화기 — 대기 중", menu)
+        self.tray.run_detached()
+        self._tray_state = "idle"
+
+    def _update_tray(self):
+        if not self.tray:
+            return
+        st = "idle" if not self.rec else ("pause" if self.rec.paused else "rec")
+        try:
+            if st != self._tray_state:
+                self._tray_state = st
+                self.tray.icon = self._tray_image(self._colors[st])
+            self.tray.title = "화면 녹화기 — " + self._state_text()
+            self.tray.update_menu()  # 메뉴의 상태 줄 갱신
+        except Exception:
+            pass
+
+    def _notify(self, msg):
+        if self.tray:
+            try:
+                self.tray.notify(msg, "화면 녹화기")
+            except Exception:
+                pass
+
+    def _show(self):
+        self.root.deiconify()
+        self.root.lift()
+
     # ----- 단축키 -----
     def _register_hotkeys(self):
         import keyboard
@@ -214,11 +286,15 @@ class App:
         try:
             while True:
                 ev = self.events.get_nowait()
-                {"start": self._start, "stop": self._stop, "pause": self._pause, "mute": self._mute}[ev]()
+                {"start": self._start, "stop": self._stop, "pause": self._pause, "mute": self._mute,
+                 "show": self._show, "quit": self._quit}[ev]()
         except queue.Empty:
             pass
         if self.rec and self.rec._stop.is_set():  # 캡처/저장 오류로 스스로 멈춘 경우
             self._stop()
+        self._tick = getattr(self, "_tick", 0) + 1
+        if self._tick % 10 == 0:  # 1초마다 트레이 상태 갱신
+            self._update_tray()
         self.root.after(100, self._poll)
 
     def _start(self):
@@ -247,7 +323,10 @@ class App:
             self.rec = None
             self.root.deiconify()
             messagebox.showerror("녹화 시작 실패", str(e)); return
+        self.t0, self.paused_at, self.paused_sum = time.time(), None, 0.0
         self._beep(880)
+        self._notify("녹화를 시작했습니다. 트레이 아이콘에서 상태 확인·중지할 수 있어요.")
+        self._update_tray()
 
     def _stop(self):
         if not self.rec:
@@ -260,15 +339,24 @@ class App:
         if rec.error:
             msg += "\n\n알림: " + rec.error
         self.v_status.set(f"저장됨 ({len(files)}개 파일)")
+        self._update_tray()
         messagebox.showinfo("녹화 종료", msg)
 
     def _pause(self):
         if self.rec:
-            self._beep(660 if self.rec.toggle_pause() else 880)
+            p = self.rec.toggle_pause()
+            if p:
+                self.paused_at = time.time()
+            elif self.paused_at:
+                self.paused_sum += time.time() - self.paused_at
+                self.paused_at = None
+            self._beep(660 if p else 880)
+            self._update_tray()
 
     def _mute(self):
         if self.rec:
             self._beep(500 if self.rec.toggle_mute() else 900)
+            self._update_tray()
 
     def _save_cfg(self):
         c = self.cfg
@@ -288,6 +376,11 @@ class App:
             self._save_cfg()
         except Exception:
             pass
+        if self.tray:
+            try:
+                self.tray.stop()
+            except Exception:
+                pass
         self.root.destroy()
 
     def run(self):
