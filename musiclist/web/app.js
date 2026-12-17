@@ -36,7 +36,7 @@
   /* ================= 상태 ================= */
   var S = { screen: 'home', sheet: null, tracks: [], bundles: {}, nb: 1, next: 1, q: '', sort: 'new', open: {}, fmt: 1,
     files: [], cur: null, all: { same: null, sim: null }, sel: null, confirmDel: false, toast: '' };
-  function persist() { Store.save({ tracks: S.tracks, bundles: S.bundles, nb: S.nb, next: S.next, fmt: S.fmt }); }
+  function persist() { invalidate(); Store.save({ tracks: S.tracks, bundles: S.bundles, nb: S.nb, next: S.next, fmt: S.fmt }); }
 
   /* ================= 이름 비교 ================= */
   var norm = function (n) { return String(n).toLowerCase().replace(/[\s_\-.,'"!?]+/g, ''); };
@@ -51,19 +51,35 @@
     }
     return d[n];
   }
-  function similar(a, b) {
-    var x = base(a), y = base(b);
-    if (!x || !y) return false;
-    if (x === y) return true;
-    var s = x.length <= y.length ? x : y, l = s === x ? y : x;
-    if (s.length >= 2 && l.indexOf(s) === 0) return true;
-    return 1 - lev(x, y) / Math.max(x.length, y.length) >= 0.8;
+  var ver = 0, idx = null;
+  function invalidate() { ver++; idx = null; }
+  function buildIdx() {
+    var nm = {}, ent = S.tracks.map(function (t) { return { t: t, n: norm(t.name), b: base(t.name) }; });
+    ent.forEach(function (e) { if (!nm[e.n]) nm[e.n] = e.t; });
+    return { nm: nm, ent: ent };
   }
   function conflictOf(name) {
-    var n = norm(name), i, t;
-    for (i = 0; i < S.tracks.length; i++) { t = S.tracks[i]; if (norm(t.name) === n) return { kind: 'same', target: t }; }
-    for (i = 0; i < S.tracks.length; i++) { t = S.tracks[i]; if (similar(t.name, name)) return { kind: 'sim', target: t }; }
-    return null;
+    if (!idx) idx = buildIdx();
+    var n = norm(name), b = base(name);
+    if (idx.nm[n]) return { kind: 'same', target: idx.nm[n] };
+    if (!b) return null;
+    var best = null, bs = 0, i, e, s, l, sc;
+    for (i = 0; i < idx.ent.length; i++) {
+      e = idx.ent[i]; if (!e.b) continue;
+      if (e.b === b) sc = 1;
+      else {
+        s = e.b.length <= b.length ? e.b : b; l = s === e.b ? b : e.b;
+        if (s.length >= 2 && l.indexOf(s) === 0) sc = 0.9;
+        else if (l.length - s.length > l.length * 0.2) continue;
+        else { sc = 1 - lev(e.b, b) / l.length; if (sc < 0.8) continue; }
+      }
+      if (sc > bs) { bs = sc; best = e.t; if (sc === 1) break; }
+    }
+    return best ? { kind: 'sim', target: best } : null;
+  }
+  function tagOf(f) {
+    if (f.cv !== ver) { var c = conflictOf(f.name); f.ck = c ? c.kind : 'new'; f.cv = ver; }
+    return f.ck;
   }
 
   /* ================= ID3 가수 읽기 ================= */
@@ -157,14 +173,16 @@
     var h = '<div class="top"><h2>음악 업로드</h2></div><div class="sw"><div class="scroll">';
     h += '<div class="drop"><div class="big">⇪</div><b style="color:var(--text)">음악 파일을 골라 이름을 추가해요</b><button class="btn main" data-a="pick">파일 선택</button><small>여러 곡을 한 번에 고를 수 있어요. 파일은 복사하지 않고 이름만 저장해요.</small></div>';
     h += '<input type="file" id="file" multiple accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.aac" style="display:none">';
+    if (S.busy) h += '<div class="file"><b>파일을 읽는 중이에요</b><span class="tag ok">' + S.busy.done + ' / ' + S.busy.total + '</span><small>화면을 닫지 말고 잠시 기다려 주세요</small></div>';
     if (S.files.length) {
-      h += '<h3>선택한 파일 ' + S.files.length + '개</h3>' + S.files.map(function (f) {
-        var c = conflictOf(f.name), k = c ? c.kind : 'new', lab = { same: ['같은 이름', 'dup'], sim: ['비슷한 이름', 'dup'], 'new': ['새 파일', 'ok'] }[k];
+      var cnt = { 'new': 0, same: 0, sim: 0 }; S.files.forEach(function (f) { cnt[tagOf(f)]++; });
+      h += '<h3>선택한 파일 ' + S.files.length + '개 · 새 파일 ' + cnt['new'] + ' · 같은 이름 ' + cnt.same + ' · 비슷한 이름 ' + cnt.sim + '</h3>' + S.files.map(function (f) {
+        var k = tagOf(f), lab = { same: ['같은 이름', 'dup'], sim: ['비슷한 이름', 'dup'], 'new': ['새 파일', 'ok'] }[k];
         return '<div class="file"><b>' + esc(f.name) + esc(f.ext) + '</b><span class="tag ' + lab[1] + '">' + lab[0] + '</span><small>' + mb(f.size) + (f.artist ? ' · ' + esc(f.artist) : '') + '</small></div>';
       }).join('');
     } else h += '<div class="empty">선택한 파일이 없어요<br>파일 선택을 눌러 보세요</div>';
     h += '</div><div class="fade">↓ 아래로 스크롤</div></div>';
-    h += '<div class="foot"><div class="row2"><button class="btn" data-a="clear"' + (S.files.length ? '' : ' disabled') + '>비우기</button><button class="btn main" data-a="start"' + (S.files.length ? '' : ' disabled') + '>업로드 시작</button></div></div>';
+    h += '<div class="foot"><div class="row2"><button class="btn" data-a="clear"' + (S.files.length && !S.busy ? '' : ' disabled') + '>비우기</button><button class="btn main" data-a="start"' + (S.files.length && !S.busy ? '' : ' disabled') + '>업로드 시작</button></div></div>';
     return h;
   }
   function opt(v, cur, ic, title, desc, cls) {
@@ -226,6 +244,7 @@
     return cand;
   }
   function apply(c, res) {
+    invalidate();
     var f = c.file, t0 = c.target;
     if (res === 'skip') { stats.skipped++; return; }
     if (res === 'over') { t0.name = f.name; t0.artist = f.artist || t0.artist; t0.size = f.size; t0.ext = f.ext; t0.t = Date.now(); stats.added++; return; }
@@ -239,7 +258,7 @@
   function run() {
     while (S.files.length) {
       var f = S.files[0], c = conflictOf(f.name);
-      if (!c) { S.files.shift(); S.tracks.push(mkTrack(f, f.name)); stats.added++; continue; }
+      if (!c) { S.files.shift(); S.tracks.push(mkTrack(f, f.name)); invalidate(); stats.added++; continue; }
       var pre = S.all[c.kind];
       if (pre) { S.files.shift(); apply({ file: f, target: c.target }, pre); continue; }
       S.cur = { file: f, kind: c.kind, target: c.target, res: null }; S.sheet = 'ask'; S.allOn = false; draw(); return;
@@ -250,16 +269,26 @@
     stats = { added: 0, skipped: 0 };
     toast(msg);
   }
+  var tick = function () { return new Promise(function (r) { setTimeout(r, 0); }); };
   async function addFiles(list) {
-    var arr = Array.prototype.slice.call(list).filter(function (f) { return AUDIO.test(f.name); }), skipped = list.length - arr.length;
+    var all = Array.prototype.slice.call(list), arr = all.filter(function (f) { return AUDIO.test(f.name); }), skipped = all.length - arr.length;
     if (!arr.length) { toast('음악 파일이 아니에요'); return; }
-    for (var i = 0; i < arr.length; i++) {
-      var m = arr[i].name.match(/^(.*?)(\.[^.]+)$/);
-      var name = m ? m[1] : arr[i].name, ext = m ? m[2].toLowerCase() : '.mp3';
-      if (S.files.some(function (x) { return norm(x.name) === norm(name); })) continue;
-      S.files.push({ name: name, ext: ext, size: arr[i].size, artist: await readArtist(arr[i]) });
+    var seen = {}; S.files.forEach(function (x) { seen[norm(x.name)] = 1; });
+    var todo = [];
+    arr.forEach(function (f) {
+      var m = f.name.match(/^(.*?)(\.[^.]+)$/), name = m ? m[1] : f.name;
+      if (seen[norm(name)]) return; seen[norm(name)] = 1;
+      todo.push({ file: f, name: name, ext: m ? m[2].toLowerCase() : '.mp3' });
+    });
+    S.screen = 'up'; S.busy = { done: 0, total: todo.length }; draw();
+    for (var i = 0; i < todo.length; i += 8) {
+      var chunk = todo.slice(i, i + 8);
+      var artists = await Promise.all(chunk.map(function (x) { return readArtist(x.file); }));
+      chunk.forEach(function (x, k) { S.files.push({ name: x.name, ext: x.ext, size: x.file.size, artist: artists[k] }); });
+      S.busy.done = Math.min(todo.length, i + 8);
+      if ((i / 8) % 5 === 4) { draw(); await tick(); }
     }
-    S.screen = 'up'; draw();
+    S.busy = null; draw();
     if (skipped) toast('음악 파일만 추가했어요 (' + skipped + '개 제외)');
   }
   function copyText(text) {

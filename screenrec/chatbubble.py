@@ -167,6 +167,12 @@ class _InputWindow:
         _u.SetFocus(self.hwnd)
         if t_fg and t_fg != t_me:
             _u.AttachThreadInput(t_fg, t_me, False)
+        if _u.GetForegroundWindow() != self.hwnd:
+            # 그래도 안 되면: Alt 를 누른 상태에서는 Windows 가 앞 창 전환을 허용한다
+            _u.keybd_event(0x12, 0, 0, 0)
+            _u.SetForegroundWindow(self.hwnd)
+            _u.keybd_event(0x12, 0, 2, 0)
+            _u.SetFocus(self.hwnd)
 
     def hide(self):
         _u.ShowWindow(self.hwnd, 0)

@@ -56,7 +56,7 @@ for i, t in enumerate((0.08, 0.10, 0.12, 0.15)):
 pump(0.6); shot("shown.png")
 edit = bubble.inp.hwnd
 check("말풍선 창 그리기(UpdateLayeredWindow)", bubble.bw.update(bubble.art.frame("idle", 1)[0], bubble.x, bubble.y))
-check("입력칸이 포커스를 가짐", u.GetFocus() == edit or cb._u.GetForegroundWindow() == edit)
+check("입력칸이 포커스를 가짐", cb._u.GetForegroundWindow() == edit)
 say("foreground==edit:", cb._u.GetForegroundWindow() == edit)
 
 for ch in "abc 안녕":
