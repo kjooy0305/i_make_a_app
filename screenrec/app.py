@@ -20,6 +20,12 @@ if sys.platform == "win32":
     except Exception:
         pass
 
+if sys.platform == "win32":
+    try:  # 작업표시줄 고정/실행 중 아이콘이 같은 앱으로 묶이게 고유 ID 지정
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SuwonDS.ScreenRec")
+    except Exception:
+        pass
+
 CONF_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "ScreenRec")
 CONF = os.path.join(CONF_DIR, "config.json")
 DEFAULT = {
@@ -119,6 +125,7 @@ class App:
         self.appaud = None
         self.root = tk.Tk()
         self.root.title("화면 녹화기")
+        self._set_window_icon()
         self.root.resizable(False, False)
         self._build()
         self._register_hotkeys()
@@ -197,6 +204,18 @@ class App:
         d = filedialog.askdirectory(initialdir=self.v_dir.get())
         if d:
             self.v_dir.set(d)
+
+    def _set_window_icon(self):
+        """창/작업표시줄 아이콘을 exe 아이콘(빨간 원)과 같게 맞춘다."""
+        try:
+            import base64
+            import io
+            buf = io.BytesIO()
+            self._tray_image((220, 30, 30, 255)).resize((64, 64)).save(buf, "PNG")
+            self._icon = tk.PhotoImage(data=base64.b64encode(buf.getvalue()))
+            self.root.iconphoto(True, self._icon)
+        except Exception:
+            pass
 
     # ----- 시스템 트레이 -----
     def _tray_image(self, color):

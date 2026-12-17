@@ -21,7 +21,7 @@ jobs:
         run: pip install av numpy mss sounddevice keyboard pystray pillow proc-tap pyinstaller
       - name: Build exe
         working-directory: screenrec
-        run: pyinstaller --noconsole --onefile --name ScreenRec --collect-all av --collect-all sounddevice --collect-all proctap app.py
+        run: pyinstaller --noconsole --onefile --icon icon.ico --name ScreenRec --collect-all av --collect-all sounddevice --collect-all proctap app.py
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
