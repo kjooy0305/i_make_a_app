@@ -1,0 +1,78 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.kjooy0305.apkedit'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.kjooy0305.apkedit"
+        minSdk 26
+        targetSdk 34
+        versionCode 100
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        release {
+            // CI 는 환경 변수, 로컬은 android/keystore.properties (깃에 올리지 않음)
+            def kp = new Properties()
+            def kf = rootProject.file("keystore.properties")
+            if (System.getenv("SIGNING_KEY_PATH")) {
+                storeFile file(System.getenv("SIGNING_KEY_PATH"))
+                storePassword System.getenv("SIGNING_STORE_PASS")
+                keyAlias System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword System.getenv("SIGNING_KEY_PASS")
+            } else if (kf.exists()) {
+                kf.withInputStream { kp.load(it) }
+                storeFile rootProject.file(kp.getProperty("storeFile"))
+                storePassword kp.getProperty("storePassword")
+                keyAlias kp.getProperty("keyAlias")
+                keyPassword kp.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/*.kotlin_module', 'META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*', 'META-INF/*.version', 'META-INF/versions/**']
+            pickFirsts += ['**/*.properties', '**/*.stg', '**/*.txt']
+        }
+    }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all { maxHeapSize = '1024m' }
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation project(':core')
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}

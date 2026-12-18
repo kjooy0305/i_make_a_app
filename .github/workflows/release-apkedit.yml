@@ -1,0 +1,79 @@
+name: "[APK 편집기] Build & Release"
+
+on:
+  push:
+    tags:
+      - 'apkedit-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Decode keystore
+        run: |
+          echo "${{ secrets.SIGNING_KEY_BASE64 }}" | base64 -d > $RUNNER_TEMP/release.p12
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x apkedit/android/gradlew
+
+      - name: Unit tests + Build Release APK
+        working-directory: apkedit/android
+        env:
+          SIGNING_KEY_PATH: ${{ runner.temp }}/release.p12
+          SIGNING_STORE_PASS: ${{ secrets.SIGNING_STORE_PASS }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
+        run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Rename APK
+        run: |
+          TAG=${{ github.ref_name }}
+          VER=${TAG#apkedit-}
+          mkdir -p dist
+          mv apkedit/android/app/build/outputs/apk/release/app-release.apk dist/ApkEdit-${VER}.apk
+          ls -la dist
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "🛠 APK 편집기 ${{ github.ref_name }}"
+          tag_name: ${{ github.ref_name }}
+          body: |
+            ## 🛠 APK 편집기 (ApkEdit)
+
+            설치된 앱이나 APK 파일을 가져와 코드 속 숫자·글자를 찾아 바꾸고, 다시 묶어 서명한 뒤 설치까지 폰에서 하는 앱입니다. 루트가 필요 없습니다.
+
+            ### 설치 (Android 8.0 이상)
+            1. `ApkEdit-*.apk` 내려받아 설치 (설정 > 보안 > 알 수 없는 앱 허용)
+            2. 고친 앱을 설치할 때 한 번 더 **이 앱의 설치 허용**을 켭니다
+
+            ### 사용
+            - 홈에서 설치된 앱을 고르거나 **APK 파일 열기** (.apk · .apks · .xapk)
+            - **값 찾기** → 숫자(정수·소수)나 글자를 적으면 코드에서 그 값이 있는 곳이 나옵니다
+            - 결과를 눌러 **숫자 바꾸기**, 또는 **직접 고치기** 로 smali 코드를 메서드 단위로 수정
+            - **파일 보기** 에서 그림·글 파일을 보고 바꾸기, **고친 곳** 에서 하나씩 되돌리기
+            - **다시 묶고 서명하기** → **설치** 또는 **파일로 저장**
+
+            ### 알아둘 것
+            - 서명이 바뀌므로 원본이 깔려 있으면 먼저 삭제해야 하고, 그때 원본의 데이터는 지워집니다
+            - 서명을 스스로 검사하는 앱, 코드가 암호화된 앱은 고쳐도 실행되지 않을 수 있습니다
+            - Unity · Flutter 처럼 본체가 네이티브(.so)인 앱의 값, 서버에 저장되는 값은 바꿀 수 없습니다
+            - 내가 만든 앱·공개 소스 앱을 혼자 쓰는 용도로만 사용하세요
+
+            데이터는 기기 안에만 저장되며 어디에도 보내지 않습니다.
+          files: dist/ApkEdit-*.apk
+          draft: false
+          prerelease: false

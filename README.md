@@ -27,6 +27,7 @@ i_make_a_app/
 ├── screenrec/      ← Windows PC 화면 녹화기 (Python, ScreenRec.exe 릴리스)
 ├── adskip/         ← 유튜브 광고 건너뛰기 (android/ 접근성 앱 + extension/ 브라우저 확장 + userscript/)
 ├── padmacro/       ← 패드 매크로 (android/ 접근성 자동 터치·캡쳐 매크로)
+├── apkedit/        ← APK 편집기 (android/ 코드 속 값 찾아 바꾸기·다시 묶기·서명·설치)
 ├── storyeditor/
 │   ├── web/        ← 분기형 이야기 에디터 (웹, 오프라인)
 │   └── test/       ← 엔진 단위 테스트 (node --test test/engine.test.js)
@@ -55,6 +56,7 @@ i_make_a_app/
 | 📝 하루 정리 | Android | .apk | [다운로드](../../releases?q=dayclean) |
 | ⏭ 광고 건너뛰기 | Android · PC 브라우저 | .apk / 확장 .zip / .user.js | [다운로드](../../releases?q=adskip) · [설명](https://kjooy0305.github.io/i_make_a_app/adskip/) |
 | 🎯 패드 매크로 | Android | .apk | [다운로드](../../releases?q=padmacro) |
+| 🛠 APK 편집기 | Android | .apk | [다운로드](../../releases?q=apkedit) |
 | ⌨️ ShortKey | Windows PC | .exe | [다운로드](../../releases?q=shortkey) |
 
 ---
@@ -337,3 +339,19 @@ git tag shortkey-v1.0.1 && git push origin shortkey-v1.0.1
 - **조작:** 어느 앱 위에나 떠 있는 플로팅 패널(▶/■/● 녹화, 끌어서 이동) · 볼륨 아래 두 번으로 시작/중지
 - 코드: `padmacro/android/` (Kotlin, 순수 실행 엔진 `MacroRunner` 는 단위 테스트 `./gradlew testDebugUnitTest`)
 - 릴리즈: 태그 `padmacro-vX.Y.Z` 푸시 → `release-padmacro.yml`
+
+---
+
+## 🛠 APK 편집기 (ApkEdit)
+
+> **설치 가능 기기:** Android 스마트폰 · 태블릿 (Android 8.0 이상, 루트 불필요)
+> **파일 형식:** `.apk`
+
+설치된 앱이나 APK 파일을 가져와 코드 속 숫자·글자를 찾아 바꾸고, 다시 묶어 서명한 뒤 설치까지 하는 앱입니다. 자세한 설명은 [apkedit/README.md](apkedit/README.md).
+
+- **값 찾기 → 숫자 바꾸기** — 숫자(정수·소수)나 글자가 코드 어디에 있는지 찾아 눌러서 바꿈
+- **직접 고치기** — smali 코드를 메서드 단위로 수정, 저장할 때 문법 검사
+- **파일 보기** — 그림 미리보기, 글 파일 수정, 다른 파일로 바꾸기, 꺼내기
+- **다시 묶고 서명 → 설치 / 파일로 저장** — 분할 APK(.apks · .xapk)도 함께 처리
+- 서명이 바뀌어 원본을 지우고 설치해야 하며, Unity·Flutter 앱의 값과 서버 값은 바꿀 수 없음
+- 릴리즈: `git tag apkedit-v1.0.0 && git push origin apkedit-v1.0.0`
