@@ -1,0 +1,107 @@
+name: "[나만의 단어장] Build & Release"
+
+on:
+  push:
+    tags:
+      - 'wordbook-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wordbook
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.9'
+          channel: stable
+      - name: Create Android project
+        run: flutter create --empty --no-pub --platforms=android --org=com.kjooy0305 --project-name=personal_wordbook .
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Build release APK
+        run: flutter build apk --release
+      - name: Sign and verify APK
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          SIGNING_STORE_PASS: ${{ secrets.SIGNING_STORE_PASS }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
+        run: |
+          echo "$SIGNING_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          VER=${GITHUB_REF_NAME#wordbook-}
+          mkdir -p ../out
+          "$BT/zipalign" -f -p 4 build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.p12" --ks-type pkcs12 \
+            --ks-pass env:SIGNING_STORE_PASS --ks-key-alias "$SIGNING_KEY_ALIAS" --key-pass env:SIGNING_KEY_PASS \
+            --out "../out/Wordbook-Android-$VER.apk" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --print-certs "../out/Wordbook-Android-$VER.apk"
+          rm -f "$RUNNER_TEMP/release.p12"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/*.apk
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: wordbook
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.9'
+          channel: stable
+      - name: Create Windows project
+        run: flutter create --empty --no-pub --platforms=windows --org=com.kjooy0305 --project-name=personal_wordbook .
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Build installer
+        run: |
+          choco install innosetup -y --no-progress
+          $ver = '${{ github.ref_name }}'.Substring('wordbook-v'.Length)
+          $inno = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          $source = (Resolve-Path 'build/windows/x64/runner/Release').Path
+          $script = Join-Path $env:TEMP 'wordbook.iss'
+          Get-Content 'installer.iss' -Raw -Encoding utf8 | Set-Content $script -Encoding utf8BOM
+          & $inno "/DAppVersion=$ver" "/DAppSource=$source" "/O$PWD\dist" $script
+          if (-not (Test-Path "dist/Wordbook-Windows-Setup-v$ver.exe")) { throw 'installer not created' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: wordbook/dist/*.exe
+
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: "📖 나만의 단어장 ${{ github.ref_name }}"
+          tag_name: ${{ github.ref_name }}
+          files: files/*
+          body: |
+            ## 📖 나만의 단어장
+
+            인터넷 없이 쓰는 개인 단어장. 중첩 폴더·단어장, 여러 뜻 연속 입력, 검색, SQLite 저장, JSON 백업·복원.
+
+            ### 설치
+            - **Android 8.0 이상**: `Wordbook-Android-*.apk` 받아 설치 (알 수 없는 앱 허용 필요)
+            - **Windows 10·11 64비트**: `Wordbook-Windows-Setup-*.exe` 실행 (서명 안 된 설치 파일이라 "알 수 없는 앱" 경고가 나오면 *추가 정보 → 실행*)
