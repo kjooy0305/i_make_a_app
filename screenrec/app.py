@@ -12,7 +12,7 @@ from tkinter import filedialog, messagebox, ttk
 import numpy as np
 
 import appaudio
-from chatbubble import ChatBubble
+from chatbubble import ChatBubble, Toast
 from recorder import Recorder
 
 if sys.platform == "win32":
@@ -33,7 +33,7 @@ DEFAULT = {
     "save_dir": os.path.join(os.path.expanduser("~"), "Videos", "ScreenRec"),
     "fps": 30, "scale": 100, "monitor": 1, "mic": "(기본 마이크)", "use_mic": True,
     "split": False, "split_min": 10, "cursor": True, "beep": False,
-    "hk_start": "f9", "hk_stop": "f10", "hk_pause": "f8", "hk_mute": "f7", "hk_app": "f6", "hk_chat": "f4", "chat_rec": False,
+    "hk_start": "f9", "hk_stop": "f10", "hk_pause": "f8", "hk_mute": "f7", "hk_app": "f6", "hk_chat": "f4", "chat_rec": False, "osd": True,
     "app_on": False, "layered": False, "app_target": appaudio.AUTO,
 }
 
@@ -77,6 +77,9 @@ def _set_layered_capture(on):
             continue
         if hasattr(m, "CAPTUREBLT"):
             m.CAPTUREBLT = 0x40000000 if on else 0
+
+
+RED, YELLOW, GREEN, GRAY = (235, 64, 52), (245, 190, 40), (60, 200, 110), (150, 155, 165)
 
 
 class ScreenGrabber:
@@ -139,6 +142,7 @@ class App:
         self.tray = None
         self.appaud = None
         self.chat = None
+        self.toast = None
         self.chat_path = None
         self.root = tk.Tk()
         self.root.title("화면 녹화기")
@@ -205,6 +209,10 @@ class App:
         self.v_chatrec = tk.BooleanVar(value=c["chat_rec"])
         ttk.Checkbutton(f, text="채팅창도 영상에 함께 녹화 (끄면 채팅창은 영상에 안 찍힘)",
                         variable=self.v_chatrec).grid(row=r, column=0, columnspan=3, sticky="w", **pad)
+        r += 1
+        self.v_osd = tk.BooleanVar(value=c["osd"])
+        ttk.Checkbutton(f, text="단축키를 누르면 화면에 상태 알림 표시 (영상에는 안 찍힘)",
+                        variable=self.v_osd).grid(row=r, column=0, columnspan=3, sticky="w", **pad)
         r += 1
         self.v_layered = tk.BooleanVar(value=c["layered"])
         ttk.Checkbutton(f, text="오버레이·투명 창도 녹화 (켜면 실제 마우스가 깜빡일 수 있음)",
@@ -344,6 +352,17 @@ class App:
             import winsound
             threading.Thread(target=winsound.Beep, args=(hz, 120), daemon=True).start()
 
+    def _osd(self, text, color):
+        """단축키가 먹혔는지 화면 위쪽에 잠깐 보여 준다 (녹화 영상에는 찍히지 않음)."""
+        if not self.v_osd.get():
+            return
+        try:
+            if self.toast is None:
+                self.toast = Toast(self.root)
+            self.toast.show(text, color)
+        except Exception:
+            pass
+
     def _poll(self):
         try:
             while True:
@@ -400,6 +419,7 @@ class App:
         if self.chat:
             self.chat.reset()
         self._beep(880)
+        self._osd("녹화 시작", RED)
         self._notify("녹화를 시작했습니다. 트레이 아이콘에서 상태 확인·중지할 수 있어요.")
         self._update_tray()
 
@@ -409,6 +429,8 @@ class App:
         rec, self.rec = self.rec, None
         if self.chat:
             self.chat.hide(instant=True)
+        if self.toast:
+            self.toast.close()
         chat_path, self.chat_path = self.chat_path, None
         err_app = self.appaud.error if self.appaud else None
         self.appaud = None
@@ -435,11 +457,14 @@ class App:
                 self.paused_sum += time.time() - self.paused_at
                 self.paused_at = None
             self._beep(660 if p else 880)
+            self._osd("일시정지" if p else "녹화 계속", YELLOW if p else RED)
             self._update_tray()
 
     def _mute(self):
         if self.rec:
-            self._beep(500 if self.rec.toggle_mute() else 900)
+            m = self.rec.toggle_mute()
+            self._beep(500 if m else 900)
+            self._osd("마이크 끔" if m else "마이크 켬", GRAY if m else GREEN)
             self._update_tray()
 
     # ----- 채팅창 -----
@@ -473,6 +498,7 @@ class App:
         if self.rec and self.appaud:
             on = self.appaud.toggle()
             self._beep(900 if on else 500)
+            self._osd("앱 소리 켬" if on else "앱 소리 끔", GREEN if on else GRAY)
             self._update_tray()
 
     def _save_cfg(self):
@@ -480,7 +506,7 @@ class App:
         c.update(save_dir=self.v_dir.get(), fps=self.v_fps.get(), scale=self.v_scale.get(),
                  monitor=self.mons.index(self.v_mon.get()) + 1, mic=self.v_mic.get(),
                  use_mic=self.v_usemic.get(), split=self.v_split.get(), split_min=self.v_min.get(),
-                 cursor=self.v_cursor.get(), app_on=self.v_apprec.get(), layered=self.v_layered.get(), chat_rec=self.v_chatrec.get(), app_target=self.v_apptarget.get(), beep=self.v_beep.get(),
+                 cursor=self.v_cursor.get(), app_on=self.v_apprec.get(), layered=self.v_layered.get(), chat_rec=self.v_chatrec.get(), osd=self.v_osd.get(), app_target=self.v_apptarget.get(), beep=self.v_beep.get(),
                  **{k: v.get() for k, v in self.hk.items()})
         os.makedirs(CONF_DIR, exist_ok=True)
         with open(CONF, "w", encoding="utf-8") as f:

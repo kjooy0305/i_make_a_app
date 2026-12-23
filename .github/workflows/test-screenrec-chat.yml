@@ -16,9 +16,9 @@ jobs:
           python-version: '3.11'
       - run: pip install numpy pillow av mss sounddevice keyboard pystray proc-tap
       - name: Run
-        timeout-minutes: 3
+        timeout-minutes: 5
         working-directory: screenrec
-        run: python tests/win_app_test.py
+        run: python tests/win_chat_test.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

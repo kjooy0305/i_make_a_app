@@ -82,6 +82,56 @@ cb._u.SendMessageW(edit, 0x100, 0x0D, 0)             # Enter
 pump(0.6); shot("sent.png")
 check("Enter 로 보내기", sent == ["abc 안녕"] and bubble.inp.get() == "")
 
+# ---- 긴 글이 잘리지 않는지: 입력칸이 여러 줄로 커지고, 보낸 뒤 말풍선에서도 여러 줄로 다 보여야 한다 ----
+class RECT(ctypes.Structure):
+    _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long), ("r", ctypes.c_long), ("b", ctypes.c_long)]
+
+
+def rect(h):
+    r = RECT(); u.GetWindowRect(ctypes.c_void_p(h), ctypes.byref(r)); return r
+
+
+LONG = "긴 메모 시험입니다 보스 패턴이 바뀌는 순간을 적어 둡니다 끝까지 보여야 합니다 abcdefghijklmnopqrstuvwxyz 0123456789 마지막글자끝"
+r1 = rect(edit)
+for ch in LONG:
+    cb._u.SendMessageW(edit, 0x102, ord(ch), 0)
+pump(0.3); shot("long_typed.png")
+r2 = rect(edit)
+say("입력 줄 수:", bubble.inp.lines(), "입력칸 높이:", r1.b - r1.t, "->", r2.b - r2.t, "아래쪽:", r1.b, "->", r2.b)
+check("긴 글을 치면 입력칸이 여러 줄로 커짐", bubble.inp.lines() >= 2 and (r2.b - r2.t) > (r1.b - r1.t))
+check("입력칸 아래쪽 위치는 그대로(위로 커짐)", abs(r2.b - r1.b) <= 1)
+check("입력칸 높이가 줄 수와 맞음", (r2.b - r2.t) >= bubble.inp.lines() * bubble.inp.line_h)
+first_vis = cb._u.SendMessageW(edit, 0xCE, 0, 0)     # EM_GETFIRSTVISIBLELINE
+check("입력한 글의 첫 줄이 가려지지 않음", first_vis == 0)
+check("입력칸 글이 그대로", bubble.inp.get() == LONG)
+cb._u.SendMessageW(edit, 0x100, 0x0D, 0)             # Enter
+pump(0.9); shot("long_sent.png")
+r3 = rect(edit)
+check("긴 글이 통째로 보내짐", sent[-1:] == [LONG] and bubble.inp.get() == "")
+shown = "".join("".join(ln) for ln in bubble.art.rows[-1]).replace(" ", "")
+check("말풍선에 긴 글이 잘리지 않고 여러 줄로 표시", len(bubble.art.rows[-1]) >= 2 and shown == LONG.replace(" ", ""))
+check("보낸 뒤 입력칸이 한 줄로 돌아옴", (r3.b - r3.t) == (r1.b - r1.t) and abs(r3.b - r1.b) <= 1)
+wr = rect(bubble.bw.hwnd)
+say("말풍선 창:", wr.l, wr.t, wr.r, wr.b, "그림:", bubble.art.W, bubble.art.H)
+check("말풍선 창 크기가 그림과 같음", (wr.r - wr.l, wr.b - wr.t) == (bubble.art.W, bubble.art.H))
+for i in range(12):                                   # 메시지를 많이 보내도 죽지 않고 화면 안에 있음
+    for ch in f"메모 {i}":
+        cb._u.SendMessageW(edit, 0x102, ord(ch), 0)
+    cb._u.SendMessageW(edit, 0x100, 0x0D, 0); pump(0.12)
+pump(0.9); shot("many_sent.png")
+check("여러 번 보낸 뒤에도 정상", len(sent) == 14 and bubble.y >= 0 and bubble.bw is not None)
+# 아주 긴 글(입력칸 최대 줄 수 초과): 죽지 않고, 커서 쪽이 보이며, 통째로 보내짐
+HUGE = "가나다라마바사 아자차카타파하 " * 40
+for ch in HUGE:
+    cb._u.SendMessageW(edit, 0x102, ord(ch), 0)
+pump(0.4); shot("huge_typed.png")
+r4 = rect(edit)
+say("아주 긴 글 줄 수:", bubble.inp.lines(), "입력칸 높이:", r4.b - r4.t)
+check("입력칸은 최대 줄 수까지만 커짐", (r4.b - r4.t) <= cb.MAX_IN_LINES * bubble.inp.line_h + 8 and abs(r4.b - r1.b) <= 1)
+cb._u.SendMessageW(edit, 0x100, 0x0D, 0)
+pump(0.9); shot("huge_sent.png")
+check("아주 긴 글도 통째로 기록", sent[-1] == HUGE.strip() and bubble.y >= 0)
+
 # ---- 실제 한글 IME 로 조합 글자가 바로 보이는지 (러너에 한글 입력기가 있을 때만 의미 있음) ----
 try:
     imm = ctypes.windll.imm32
