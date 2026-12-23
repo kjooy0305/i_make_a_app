@@ -57,6 +57,7 @@ i_make_a_app/
 | ⏭ 광고 건너뛰기 | Android · PC 브라우저 | .apk / 확장 .zip / .user.js | [다운로드](../../releases?q=adskip) · [설명](https://kjooy0305.github.io/i_make_a_app/adskip/) |
 | 🎯 패드 매크로 | Android | .apk | [다운로드](../../releases?q=padmacro) |
 | 🛠 APK 편집기 | Android | .apk | [다운로드](../../releases?q=apkedit) |
+| 📒 나만의 단어장 | Android · Windows PC | .apk / 설치 .exe | [다운로드](../../releases?q=wordbook-v) · [사용법](wordbook/) |
 | ⌨️ ShortKey | Windows PC | .exe | [다운로드](../../releases?q=shortkey) |
 
 ---
