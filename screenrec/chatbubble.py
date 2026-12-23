@@ -4,6 +4,7 @@
   → 가장자리가 매끄럽고 그림자·유리 질감·크기 변화(출렁임) 애니메이션이 가능.
 - 입력칸은 Windows 기본 EDIT 창을 말풍선 위에 겹쳐 놓는다.
   (Tk 입력칸은 한글 조합 중인 글자를 바로 보여 주지 못해서, Windows 가 직접 그리는 입력칸을 쓴다.)
+- 긴 글은 잘리지 않는다: 입력칸은 줄이 넘어가면 위로 커지고, 보낸 메시지는 말풍선 안에서 여러 줄로 접힌다.
 - Enter = 보내기(기록), Esc 또는 단축키 한 번 더 = 닫기. 입력이 없으면 몇 초 뒤 저절로 사라진다.
 - 기본으로 녹화 영상에는 찍히지 않는다 (Windows 의 '캡처에서 제외').
 """
@@ -14,9 +15,10 @@ import time
 
 import numpy as np
 
-from bubbleart import DUR, BubbleArt
+from bubbleart import DUR, BubbleArt, toast_image
 
 IDLE_HIDE_MS = 6000
+MAX_IN_LINES = 5          # 입력칸이 커지는 최대 줄 수 (더 길게 치면 입력칸 안에서 위로 밀려 올라간다)
 WIN = sys.platform == "win32"
 
 if WIN:
@@ -63,6 +65,8 @@ if WIN:
     _sig(_u.GetWindowThreadProcessId, wintypes.DWORD, P, P)
     _sig(_u.AttachThreadInput, wintypes.BOOL, wintypes.DWORD, wintypes.DWORD, wintypes.BOOL)
     _sig(_u.GetSystemMetrics, ctypes.c_int, ctypes.c_int)
+    _sig(_u.MoveWindow, wintypes.BOOL, P, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.BOOL)
+    _sig(_g.GetTextMetricsW, wintypes.BOOL, P, P)
     _sig(_g.CreateCompatibleDC, P, P)
     _sig(_g.DeleteDC, wintypes.BOOL, P)
     _sig(_g.CreateDIBSection, P, P, P, wintypes.UINT, ctypes.POINTER(P), P, wintypes.DWORD)
@@ -87,13 +91,27 @@ class _BubbleWindow:
             raise OSError("채팅창을 만들 수 없습니다")
         self.sdc = _u.GetDC(None)
         self.mdc = _g.CreateCompatibleDC(self.sdc)
-        bmi = _BMIH(ctypes.sizeof(_BMIH), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)   # 위→아래, 32비트
-        self.bits = P()
-        self.bmp = _g.CreateDIBSection(self.sdc, ctypes.byref(bmi), 0, ctypes.byref(self.bits), None, 0)
-        self.old = _g.SelectObject(self.mdc, self.bmp)
+        self.bmp = self.old = None
+        self._alloc(w, h)
         self.shown = False
 
-    def update(self, img, x, y):
+    def _alloc(self, w, h):
+        """그림을 담을 메모리(비트맵)를 만든다. 말풍선 크기가 바뀌면 다시 만든다."""
+        bmi = _BMIH(ctypes.sizeof(_BMIH), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)   # 위→아래, 32비트
+        bits = P()
+        bmp = _g.CreateDIBSection(self.sdc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+        if not bmp:
+            raise OSError("채팅창 그림 메모리를 만들 수 없습니다")
+        old = _g.SelectObject(self.mdc, bmp)
+        if self.bmp:
+            _g.DeleteObject(self.bmp)
+        else:
+            self.old = old
+        self.bmp, self.bits, self.w, self.h = bmp, bits, w, h
+
+    def update(self, img, x, y, alpha=255):
+        if img.size != (self.w, self.h):
+            self._alloc(*img.size)
         a = np.asarray(img, dtype=np.uint8)                       # RGBA
         al = a[..., 3:4].astype(np.uint16)
         out = np.empty_like(a)
@@ -103,7 +121,7 @@ class _BubbleWindow:
         ok = _u.UpdateLayeredWindow(self.hwnd, self.sdc, ctypes.byref(wintypes.POINT(x, y)),
                                     ctypes.byref(wintypes.SIZE(self.w, self.h)), self.mdc,
                                     ctypes.byref(wintypes.POINT(0, 0)), 0,
-                                    ctypes.byref(_BLEND(0, 0, 255, 1)), 2)   # ULW_ALPHA
+                                    ctypes.byref(_BLEND(0, 0, int(alpha), 1)), 2)   # ULW_ALPHA
         if not self.shown:
             _u.ShowWindow(self.hwnd, 4)                           # SW_SHOWNOACTIVATE
             self.shown = True
@@ -124,13 +142,24 @@ class _InputWindow:
         # 주의: 아래 창 프로시저는 Tk 가 화면 메시지를 처리하는 도중에 불린다. 그 안에서 Tk 기능
         # (after 등)을 부르면 파이썬이 통째로 죽는다. 그래서 여기서는 '무슨 키가 눌렸는지'만
         # events 에 적어 두고, 실제 처리는 ChatBubble 이 타이머로 꺼내서 한다.
+        # 여러 줄 입력칸(ES_MULTILINE | ES_AUTOVSCROLL): 길게 치면 옆으로 밀려 앞이 안 보이는 대신 다음 줄로 넘어간다
         self.hwnd = _u.CreateWindowExW(EX_LAYERED | EX_TOPMOST | EX_TOOL, "EDIT", "",
-                                       WS_POPUP | 0x80, x, y, w, h, owner, None, None, None)  # ES_AUTOHSCROLL
+                                       WS_POPUP | 0x4 | 0x40, x, y, w, h, owner, None, None, None)
         if not self.hwnd:
             raise OSError("입력칸을 만들 수 없습니다")
         self.set_alpha(0.0)
         self.font = _g.CreateFontW(-font_px, 0, 0, 0, 400, 0, 0, 0, 129, 0, 0, 5, 0, "Malgun Gothic")
         _u.SendMessageW(self.hwnd, 0x30, self.font or 0, 1)       # WM_SETFONT
+        self.line_h = int(font_px * 1.4)                          # 한 줄 높이 (아래에서 실제 값으로 바꿈)
+        dc = _u.GetDC(self.hwnd)
+        if dc:
+            tm = (ctypes.c_long * 24)()                           # TEXTMETRICW: 첫 값이 글자 높이
+            prev = _g.SelectObject(dc, self.font) if self.font else None
+            if _g.GetTextMetricsW(dc, tm) and tm[0] > 0:
+                self.line_h = int(tm[0])
+            if prev:
+                _g.SelectObject(dc, prev)
+            _u.ReleaseDC(self.hwnd, dc)
 
         def proc(hwnd, msg, wp, lp):
             if msg == 0x100:                                      # WM_KEYDOWN
@@ -158,6 +187,15 @@ class _InputWindow:
 
     def clear(self):
         _u.SetWindowTextW(self.hwnd, "")
+
+    def lines(self):
+        """지금 입력한 글이 차지하는 줄 수"""
+        return max(1, int(_u.SendMessageW(self.hwnd, 0xBA, 0, 0)))    # EM_GETLINECOUNT
+
+    def move(self, x, y, w, h):
+        _u.MoveWindow(self.hwnd, x, y, w, h, True)
+        _u.SendMessageW(self.hwnd, 0x115, 6, 0)                   # WM_VSCROLL, SB_TOP: 밀려 올라간 글을 되돌리고
+        _u.SendMessageW(self.hwnd, 0xB7, 0, 0)                    # EM_SCROLLCARET: 커서가 보이게
 
     def focus(self):
         """다른 앱(게임 등)이 앞에 있어도 입력 포커스를 가져온다."""
@@ -188,6 +226,56 @@ class _InputWindow:
             _g.DeleteObject(self.font)
 
 
+class Toast:
+    """단축키를 눌렀을 때 화면 위쪽에 잠깐 뜨는 상태 알림. 녹화 영상에는 찍히지 않는다."""
+    SHOW, FADE_IN, FADE_OUT = 1.6, 0.14, 0.35
+
+    def __init__(self, root):
+        self.root = root
+        self.bw = self._after = None
+        self.k = max(1.0, root.winfo_fpixels("1i") / 96.0)
+
+    def show(self, text, color=(255, 255, 255)):
+        if not WIN:
+            return
+        self.close()
+        try:
+            self.img = toast_image(self.k, text, color)
+            self.bw = _BubbleWindow(*self.img.size)
+            _u.SetWindowDisplayAffinity(self.bw.hwnd, 0x11)      # 캡처에서 제외
+        except Exception:
+            self.bw = None
+            return
+        self.x = (_u.GetSystemMetrics(0) - self.img.width) // 2
+        self.y0 = int(36 * self.k)
+        self._t0 = time.perf_counter()
+        self._tick()
+
+    def _tick(self):
+        self._after = None
+        if self.bw is None:
+            return
+        e = time.perf_counter() - self._t0
+        if e >= self.SHOW:
+            self.close()
+            return
+        a = min(1.0, e / self.FADE_IN, (self.SHOW - e) / self.FADE_OUT)
+        slide = (1 - min(1.0, e / self.FADE_IN)) ** 2
+        self.bw.update(self.img, self.x, self.y0 - int(14 * self.k * slide), max(0, int(a * 255)))
+        self._after = self.root.after(15 if a < 1 else 60, self._tick)
+
+    def close(self):
+        if self._after:
+            self.root.after_cancel(self._after)
+            self._after = None
+        if self.bw is not None:
+            try:
+                self.bw.close()
+            except Exception:
+                pass
+            self.bw = None
+
+
 class ChatBubble:
     def __init__(self, root, on_send, exclude_capture=lambda: True, on_visible=lambda v: None):
         self.root, self.on_send = root, on_send
@@ -198,7 +286,31 @@ class ChatBubble:
         self._anim = self._idle = self._poll_id = None
         self._events = collections.deque()
         self._prev_fg = None
+        self._in_lines, self._line_h = 1, 0
         self.k = max(1.0, root.winfo_fpixels("1i") / 96.0)
+
+    def _layout(self):
+        """지금 메시지·입력 줄 수에 맞는 말풍선 그림을 만들고 위치를 정한다 (꼬리 끝은 늘 같은 자리, 위로 커진다)."""
+        sw, sh = _u.GetSystemMetrics(0), _u.GetSystemMetrics(1)
+        m = int(24 * self.k)
+        in_h = self._in_lines * self._line_h + int(2 * self.k) if self._line_h else None
+        self.art = a = BubbleArt(self.k, self.msgs, in_h=in_h, max_h=sh - m)
+        self.x, self.y = (sw - a.W) // 2, sh - a.H - m
+        if self.inp is not None:
+            ix, iy, iw, ih = a.input_rect
+            self.inp.move(self.x + ix, self.y + iy, iw, ih)
+
+    def _fit_input(self):
+        """입력한 글의 줄 수가 바뀌면 입력칸과 말풍선을 그만큼 키우거나 줄인다."""
+        if self.inp is None or self.bw is None:
+            return
+        n = min(MAX_IN_LINES, self.inp.lines())
+        if n == self._in_lines:
+            return
+        self._in_lines = n
+        self._layout()
+        if self._anim is None:                                    # 애니메이션 중이면 다음 장면부터 저절로 반영
+            self.bw.update(self.art.frame("idle", 1)[0], self.x, self.y)
 
     # ---------- 공개 ----------
     def toggle(self):
@@ -210,14 +322,15 @@ class ChatBubble:
         self._destroy()                                           # 퇴장 애니메이션 중이면 정리
         self.visible = True
         self._prev_fg = _u.GetForegroundWindow()
-        self.art = BubbleArt(self.k, self.msgs)
+        self._in_lines, self._line_h = 1, 0
+        self._layout()
         a = self.art
-        sw, sh = _u.GetSystemMetrics(0), _u.GetSystemMetrics(1)
-        self.x, self.y = (sw - a.W) // 2, sh - a.H - a.f(24)
         self.bw = _BubbleWindow(a.W, a.H)
         ix, iy, iw, ih = a.input_rect
         self._events.clear()
         self.inp = _InputWindow(self.bw.hwnd, self.x + ix, self.y + iy, iw, ih, a.f(17), self._events)
+        self._line_h = self.inp.line_h
+        self._layout()                                            # 실제 글자 높이에 맞춰 입력칸 크기를 다시 잡는다
         aff = 0x11 if self.exclude_capture() else 0               # WDA_EXCLUDEFROMCAPTURE
         _u.SetWindowDisplayAffinity(self.bw.hwnd, aff)
         _u.SetWindowDisplayAffinity(self.inp.hwnd, aff)
@@ -255,16 +368,18 @@ class ChatBubble:
     def _send(self):
         if not self.visible or self.inp is None:
             return
-        text = self.inp.get().strip()
+        text = " ".join(self.inp.get().split())                   # 붙여 넣은 글의 줄바꿈은 띄어쓰기로
         if not text:
             return
         self.inp.clear()
         self.msgs.append(text)
+        del self.msgs[:-30]                                       # 화면에 보일 만큼만 기억 (기록은 txt 에 전부 남음)
         try:
             self.on_send(text)
         except Exception:
             pass
-        self.art = BubbleArt(self.k, self.msgs)                   # 새 메시지가 들어간 그림
+        self._in_lines = 1
+        self._layout()                                            # 새 메시지가 들어간 그림
         self._play("pop")
         self._reset_idle()
 
@@ -282,6 +397,10 @@ class ChatBubble:
             else:
                 self._reset_idle()
         if self.visible:
+            try:
+                self._fit_input()
+            except Exception:
+                pass
             self._poll_id = self.root.after(25, self._poll)
 
     def _reset_idle(self):
